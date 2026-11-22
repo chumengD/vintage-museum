@@ -220,7 +220,7 @@ await fetch('/api/me/avatar', {
 ## 实施影响
 
 - 新增路径：`PATCH /api/me/profile`、`POST|DELETE /api/me/avatar`、`GET /api/users/{id}/avatar`、`GET /api/users/{id}`、`GET /api/users/{id}/contributions`、`GET /api/me/contributions`。`GET /api/users/{id}` 与头像需匿名放行，其余要求登录。
-- `PATCH`、`DELETE` 加入 CORS 方法白名单；`/api/me/**` 的写请求需要 Origin + `X-App-Request` 校验（`BusinessRequestPaths` 扩展）。
+- P0 已完成 CORS `/api/**` 的 `PATCH`、`DELETE` 放行；`/api/me/**` 的写请求由 `ApiRequestPolicy` 统一要求 Origin + `X-App-Request`，无需扩展路径清单。
 - 新增上传目录 `data/uploads/avatars/`，配置项 `museum.storage.avatars`，与图标、截图目录一起备份。
 - `app_users` 的查询投影需要区分「本人视图」与「公开视图」，避免邮箱泄露；建议用独立的 `PublicUserView` 记录类型。
 - 评论、修订、贡献者列表中的作者信息统一走 `PublicUserView`（`id`、`displayName`、`avatarUrl`），保证一处改动全局生效。

@@ -17,7 +17,7 @@
 | 系列 | `name`、`description`、标签名、`sourceUrl` 的主机名（可选） |
 | 版本 | `versionNumber`、`numberText`、`body`、`description`、`releaseDateText`、`platformText`、标签名 |
 
-建议索引（H2 不强制，PostgreSQL 部署时使用）：
+建议索引（PostgreSQL 上建议创建）：
 
 - `software_series(normalized_name)`、`software_versions(series_id, platform, status)`；
 - 标签加入检索时可先不建索引，数据量小。

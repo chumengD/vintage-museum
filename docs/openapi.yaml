@@ -4,8 +4,8 @@ info:
   version: 1.0.0
   description: |
     软件历史博物馆（数字记忆博物馆）后端 HTTP 接口。覆盖已实现能力与待实现能力：
-    已实现——注册、登录、会话、退出，系列创建/图标/列表/详情，版本创建/版本链/详情，截图上传与读取；
-    设计待实现——收藏、评论与回复、编辑/删除/修改历史/贡献者、草稿与发布、个人资料与公开档案、
+    已实现——注册、登录、会话、退出，系列创建/图标/列表/详情/编辑/删除，版本创建/版本链/详情/编辑/删除，截图上传与读取、收藏、评论与回复、修改历史与贡献者；
+    设计待实现——草稿与发布、个人资料与公开档案、
     标签与来源与版本图标、修改与找回密码、服务端搜索与统计（标记 `x-implementation-status: design`）。
 
     ## 通用约定
@@ -414,8 +414,8 @@ paths:
       tags: [个人资料]
       operationId: listMyFavorites
       summary: 我的收藏
-      description: 设计。按收藏时间倒序；只能看自己的收藏。对象已删除时跳过，不返回空洞项。
-      x-implementation-status: design
+      description: 已实现。按收藏时间倒序；只能看自己的收藏。对象已删除时跳过，不返回空洞项。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - name: target
@@ -446,10 +446,9 @@ paths:
                       category: INSTANT_MESSAGING
                       platforms: [WINDOWS, ANDROID]
                       iconUrl: /api/series/7d2f9a4c-1b3e-4c5a-8d6f-0e9b2a1c3d4e/icon
-                      tags: [聊天, 社交]
                       versionCount: 24
                       favoriteCount: 8
-                      status: PUBLISHED
+                      favoritedByMe: true
                       updatedAt: '2026-10-27T08:00:00Z'
                 page: 0
                 size: 20
@@ -616,7 +615,7 @@ paths:
       summary: 创建系列
       description: |
         multipart：`metadata` 为 JSON part（必填），`icon` 为可选图片 part。名称小写后唯一；`platforms` 至少一项、最多 6 项且不重复。
-        设计文档新增 `status`（`DRAFT` 可创建草稿）、`tags`、`sourceUrl`。图标真实 PNG/JPEG ≤2 MiB、≤2048px，重编码为 PNG 随机命名。
+        图标真实 PNG/JPEG ≤2 MiB、≤2048px，重编码为 PNG 随机命名。创建时写入 `revisionNo=1`、`note=创建`。
       x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
@@ -652,7 +651,9 @@ paths:
                   category: INSTANT_MESSAGING
                   platforms: [ANDROID, WINDOWS]
                   iconUrl: /api/series/7d2f9a4c-1b3e-4c5a-8d6f-0e9b2a1c3d4e/icon
-                  status: PUBLISHED
+                  versionCount: 0
+                  favoriteCount: 0
+                  favoritedByMe: false
                   createdBy: 0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11
                   createdAt: '2026-10-29T08:00:00Z'
                   updatedAt: '2026-10-29T08:00:00Z'
@@ -671,8 +672,8 @@ paths:
       operationId: listSeries
       summary: 系列列表
       description: |
-        公开分页，按创建时间倒序。设计文档追加筛选 `q`、`category`、`platform`、`tag` 与排序 `sort`，
-        以及每项的 `versionCount`、`favoriteCount`、`favoritedByMe`、`tags`、`sourceUrl`、`status`（只返回已发布）。
+        公开分页，按创建时间倒序；每项返回 `versionCount`、`favoriteCount`、`favoritedByMe`。
+        筛选 `q`、`category`、`platform`、`tag` 与排序 `sort` 属于后续搜索版本，当前未实现。
       x-implementation-status: implemented
       security: [{}, {cookieAuth: []}]
       parameters:
@@ -712,12 +713,9 @@ paths:
                     category: INSTANT_MESSAGING
                     platforms: [WINDOWS, ANDROID]
                     iconUrl: /api/series/7d2f9a4c-1b3e-4c5a-8d6f-0e9b2a1c3d4e/icon
-                    tags: [聊天, 社交]
                     versionCount: 24
                     favoriteCount: 8
                     favoritedByMe: false
-                    status: PUBLISHED
-                    sourceUrl: https://im.qq.com/
                     createdAt: '2026-10-01T08:00:00Z'
                     updatedAt: '2026-10-27T08:00:00Z'
                 page: 0
@@ -731,7 +729,7 @@ paths:
       tags: [系列]
       operationId: getSeries
       summary: 系列详情
-      description: 公开；设计文档追加 tags、sourceUrl、status、versionCount、favoriteCount、favoritedByMe。他人草稿返回 404。
+      description: 公开；返回系列详情与 versionCount、favoriteCount、favoritedByMe。
       x-implementation-status: implemented
       security: [{}, {cookieAuth: []}]
       parameters:
@@ -743,7 +741,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/SeriesResponse'}
         '404':
-          description: 系列不存在、已删除或为他人草稿（`SERIES_NOT_FOUND`）
+          description: 系列不存在或已删除（`SERIES_NOT_FOUND`）
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -752,9 +750,10 @@ paths:
       operationId: updateSeries
       summary: 编辑系列
       description: |
-        设计。维基式协作：任何登录用户可编辑已发布系列，草稿仅属主。部分更新，只传需改字段，写入一条修订记录。
-        传 `expectedUpdatedAt` 且与当前不一致时返回 409 `CONCURRENT_MODIFICATION`，不写入。删去已被版本使用的平台返回 400。
-      x-implementation-status: design
+        已实现。任何登录用户可编辑；部分更新，只传需改字段，写入一条修订记录。
+        传 `expectedUpdatedAt` 且与当前不一致时返回 409 `CONCURRENT_MODIFICATION`，不写入。
+        删去已被版本使用的平台返回 400；tags、sourceUrl 等后续版本字段会作为未知字段返回 400。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/SeriesIdPath'
@@ -767,9 +766,7 @@ paths:
             schema: {$ref: '#/components/schemas/UpdateSeriesRequest'}
             example:
               description: 收集 QQ 各平台的历史版本、截图与界面变化。
-              tags: [聊天, 社交, 腾讯]
-              sourceUrl: https://im.qq.com/
-              note: 补充官网链接
+              note: 补充简介
               expectedUpdatedAt: '2026-10-27T08:00:00Z'
       responses:
         '200':
@@ -785,9 +782,9 @@ paths:
                   category: INSTANT_MESSAGING
                   platforms: [ANDROID, WINDOWS]
                   iconUrl: /api/series/7d2f9a4c-1b3e-4c5a-8d6f-0e9b2a1c3d4e/icon
-                  sourceUrl: https://im.qq.com/
-                  tags: [聊天, 社交, 腾讯]
-                  status: PUBLISHED
+                  versionCount: 1
+                  favoriteCount: 0
+                  favoritedByMe: false
                   createdBy: 0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11
                   createdAt: '2026-10-29T08:00:00Z'
                   updatedAt: '2026-10-30T08:00:00Z'
@@ -801,8 +798,8 @@ paths:
       tags: [系列]
       operationId: deleteSeries
       summary: 删除系列
-      description: 设计。仅创建者可删（他人 403 `NOT_RESOURCE_OWNER`）；系列下仍有版本（含草稿）返回 409 `SERIES_NOT_EMPTY`。级联删除图标文件、收藏、标签关联、修订记录。
-      x-implementation-status: design
+      description: 已实现。仅创建者可删（他人 403 `NOT_RESOURCE_OWNER`）；系列下仍有版本返回 409 `SERIES_NOT_EMPTY`。级联删除图标文件、收藏、修订记录（本期无标签关联）。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/SeriesIdPath'
@@ -872,7 +869,7 @@ paths:
       tags: [版本]
       operationId: listSeriesVersions
       summary: 系列下的版本列表
-      description: 公开分页，按创建时间倒序；`platform` 可选过滤。只返回已发布版本，草稿仅属主可见（用详情接口）。
+      description: 公开分页，按创建时间倒序；`platform` 可选过滤。
       x-implementation-status: implemented
       security: [{}, {cookieAuth: []}]
       parameters:
@@ -897,8 +894,7 @@ paths:
       summary: 创建版本
       description: |
         JSON。`platform` 必须属于父系列平台；`releaseDate` 严格 `YYYY-MM-DD` 且为真实日期，省略表示未知。
-        同一系列同平台同版本号（小写）唯一。设计文档追加：`status`（DRAFT 草稿）、三态字段（numberStatus/dateStatus 为
-        EXACT/RANGE/UNKNOWN 及对应文本）、`body`、`sourceUrl`、`sourceNote`、`tags`、`iconChoice`、`screenshotsOmitted`。
+        同一系列同平台同版本号（小写）唯一。创建时写入 `revisionNo=1`、`note=创建`。
       x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
@@ -915,7 +911,6 @@ paths:
               platform: WINDOWS
               releaseDate: '2026-10-27'
               description: 更换全新界面，支持多端同步。
-              status: PUBLISHED
       responses:
         '201':
           description: 已创建
@@ -929,12 +924,11 @@ paths:
                   id: 5c1d7e9a-3f2b-4a6c-9d8e-1b0a2c3d4e5f
                   seriesId: 7d2f9a4c-1b3e-4c5a-8d6f-0e9b2a1c3d4e
                   versionNumber: '9.9'
-                  numberStatus: EXACT
                   releaseDate: '2026-10-27'
-                  dateStatus: EXACT
                   platform: WINDOWS
-                  status: PUBLISHED
-                  publishedAt: '2026-10-27T08:00:00Z'
+                  commentCount: 0
+                  favoriteCount: 0
+                  favoritedByMe: false
                   createdBy: 0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11
                   createdAt: '2026-10-27T08:00:00Z'
                   updatedAt: '2026-10-27T08:00:00Z'
@@ -954,8 +948,8 @@ paths:
       tags: [修订]
       operationId: listSeriesRevisions
       summary: 系列修改历史
-      description: 设计。公开；按 `revision_no` 倒序。草稿的修订仅属主可见。
-      x-implementation-status: design
+      description: 已实现。公开；按 `revision_no` 倒序，创建时写 `revisionNo=1`、`note=创建`。
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/SeriesIdPath'
         - $ref: '#/components/parameters/PageParam'
@@ -974,8 +968,8 @@ paths:
       tags: [修订]
       operationId: listSeriesContributors
       summary: 系列贡献者
-      description: 设计。公开；按编辑次数倒序、最近编辑时间倒序；创建者始终出现；默认最多 50 条，不支持分页。
-      x-implementation-status: design
+      description: 已实现。公开；按编辑次数倒序、最近编辑时间倒序；创建者无修订时补一条 `editCount=1`；最多 50 条，不支持分页。
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/SeriesIdPath'
       responses:
@@ -986,7 +980,7 @@ paths:
               schema: {$ref: '#/components/schemas/ContributorList'}
               example:
                 items:
-                  - user: {id: 0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11, displayName: 用户 A, avatarUrl: /api/users/0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11/avatar}
+                  - user: {id: 0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11, displayName: 用户 A, avatarUrl: null}
                     editCount: 5
                     lastEditedAt: '2026-10-30T08:00:00Z'
                 totalContributors: 3
@@ -1014,8 +1008,8 @@ paths:
       tags: [系列]
       operationId: favoriteSeries
       summary: 收藏系列
-      description: 设计。幂等：已收藏仍返回 204，不刷新收藏时间；只能收藏已发布系列，草稿/不存在返回 404。
-      x-implementation-status: design
+      description: 已实现。幂等：已收藏仍返回 204，不刷新收藏时间；当前所有系列视为已发布，不存在返回 404。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/SeriesIdPath'
@@ -1030,8 +1024,8 @@ paths:
       tags: [系列]
       operationId: unfavoriteSeries
       summary: 取消收藏系列
-      description: 设计。幂等：本来没收藏也返回 204。
-      x-implementation-status: design
+      description: 已实现。幂等：本来没收藏也返回 204。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/SeriesIdPath'
@@ -1048,7 +1042,7 @@ paths:
       tags: [版本]
       operationId: getVersion
       summary: 版本详情
-      description: 公开；返回版本与所属系列摘要（`{version, series:{id,name,iconUrl}}`）。他人草稿返回 404。设计文档追加 tags、来源、iconUrl/iconSource、commentCount、favoriteCount、favoritedByMe。
+      description: 公开；返回版本与所属系列摘要（`{version, series:{id,name,iconUrl}}`）。
       x-implementation-status: implemented
       security: [{}, {cookieAuth: []}]
       parameters:
@@ -1064,28 +1058,18 @@ paths:
                   id: 5c1d7e9a-3f2b-4a6c-9d8e-1b0a2c3d4e5f
                   seriesId: 7d2f9a4c-1b3e-4c5a-8d6f-0e9b2a1c3d4e
                   versionNumber: '1.2'
-                  numberStatus: EXACT
-                  releaseDate: null
-                  dateStatus: RANGE
-                  releaseDateText: 约 2001—2002 年
+                  releaseDate: '2001-05-01'
                   platform: WINDOWS
-                  platformText: Windows，具体版本暂缺
-                  body: '# 1.2\n\n主界面截图与说明。'
-                  sourceUrl: https://example.com/qq-1.2
-                  sourceNote: 由贡献者提供
-                  iconUrl: /api/versions/5c1d7e9a-3f2b-4a6c-9d8e-1b0a2c3d4e5f/icon
-                  iconSource: VERSION
-                  status: PUBLISHED
+                  description: 主界面截图与说明。
                   commentCount: 2
                   favoriteCount: 3
                   favoritedByMe: false
-                  tags: [界面, 经典版]
                   createdBy: 0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11
                   createdAt: '2026-10-27T08:00:00Z'
                   updatedAt: '2026-10-30T08:00:00Z'
                 series: {id: 7d2f9a4c-1b3e-4c5a-8d6f-0e9b2a1c3d4e, name: QQ, iconUrl: /api/series/7d2f9a4c-1b3e-4c5a-8d6f-0e9b2a1c3d4e/icon}
         '404':
-          description: 版本不存在、已删除或为他人草稿（`VERSION_NOT_FOUND`）
+          description: 版本不存在或已删除（`VERSION_NOT_FOUND`）
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -1094,9 +1078,10 @@ paths:
       operationId: updateVersion
       summary: 编辑版本
       description: |
-        设计。部分更新，写入修订。三态字段必须自洽：EXACT 需值且文本为空；RANGE 需文本且值为空；UNKNOWN 两者皆空。
-        `body` ≤20000 字符（Markdown 源文本，服务端不渲染）；`sourceUrl` ≤500；`sourceNote` ≤200。切换状态须满足目标状态全部要求，否则 400 并在 fieldErrors 指明。
-      x-implementation-status: design
+        已实现。部分更新，写入修订。仅接受 versionNumber、platform、releaseDate、description、note、expectedUpdatedAt；
+        三态、body、sourceUrl、tags、iconChoice 等后续版本字段会作为未知字段返回 400。
+        releaseDate/description 显式传 null 或空串表示清空。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/VersionIdPath'
@@ -1108,16 +1093,11 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/UpdateVersionRequest'}
             example:
-              numberStatus: RANGE
-              numberText: 1.2—1.4
-              dateStatus: RANGE
-              releaseDateText: 2001—2002 年
-              platformText: Windows，具体版本暂缺
-              body: '# 1.2\n\n主界面、聊天窗口与设置页的截图与说明。'
-              sourceUrl: https://example.com/qq-1.2
-              sourceNote: 由贡献者提供
-              tags: [界面, 经典版]
-              note: 补充版本范围
+              versionNumber: '1.2'
+              platform: WINDOWS
+              releaseDate: '2001-05-01'
+              description: 补充发布日期与说明。
+              note: 补充发布日期
       responses:
         '200':
           description: 已保存，返回版本与本次修订
@@ -1134,8 +1114,8 @@ paths:
       tags: [版本]
       operationId: deleteVersion
       summary: 删除版本
-      description: 设计。仅创建者可删（他人 403 `NOT_RESOURCE_OWNER`）。级联删除截图与文件、评论与回复、收藏、标签关联、修订、版本图标；删除后更新系列 `updatedAt`。
-      x-implementation-status: design
+      description: 已实现。仅创建者可删（他人 403 `NOT_RESOURCE_OWNER`）。级联删除截图与文件、评论与回复、收藏、修订；删除后更新系列 `updatedAt`（本期无标签关联与版本图标）。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/VersionIdPath'
@@ -1179,8 +1159,8 @@ paths:
       tags: [评论]
       operationId: listVersionComments
       summary: 顶层评论列表
-      description: 公开；分页针对顶层评论，每条内联最多 20 条回复（正序），`totalComments` 为含回复的总数（页面标题「用户讨论 (N)」）。版本为草稿或不存在返回 404。
-      x-implementation-status: design
+      description: 已实现。公开；分页针对顶层评论，每条内联最多 20 条回复（正序），`totalComments` 为含回复的总数（页面标题「用户讨论 (N)」）。版本不存在返回 404。
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/VersionIdPath'
         - name: sort
@@ -1225,9 +1205,9 @@ paths:
       operationId: createComment
       summary: 发表评论或回复
       description: |
-        设计。`content` 去空白后 1～1000 字符，纯文本；`parentId` 省略/null 为顶层评论，填写时必须是同一版本的顶层评论，
+        已实现。`content` 去空白后 1～1000 字符，纯文本；`parentId` 省略/null 为顶层评论，填写时必须是同一版本的顶层评论，
         否则 400 `COMMENT_PARENT_INVALID`。成功更新版本 `updatedAt`，不改 `published_at`。
-      x-implementation-status: design
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/VersionIdPath'
@@ -1333,8 +1313,8 @@ paths:
       tags: [修订]
       operationId: listVersionRevisions
       summary: 版本修改历史
-      description: 设计。公开；按 `revision_no` 倒序；创建对象时写 `revisionNo=1`、`note=创建`。草稿修订仅属主可见。
-      x-implementation-status: design
+      description: 已实现。公开；按 `revision_no` 倒序；创建对象时写 `revisionNo=1`、`note=创建`。
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/VersionIdPath'
         - $ref: '#/components/parameters/PageParam'
@@ -1351,8 +1331,8 @@ paths:
                     revisionNo: 3
                     editor: {id: 3c4d5e6f-7a8b-4c9d-0e1f-2a3b4c5d6e7f, displayName: 用户 B, avatarUrl: null}
                     changes:
-                      - {field: releaseDateText, oldValue: null, newValue: 2001—2002 年}
-                      - {field: body, oldValue: null, newValue: '# 1.2 ...'}
+                      - {field: releaseDate, oldValue: null, newValue: '2001-05-01'}
+                      - {field: description, oldValue: null, newValue: 补充发布日期与说明。}
                     note: 补充版本范围
                     createdAt: '2026-10-30T08:00:00Z'
                 page: 0
@@ -1367,8 +1347,8 @@ paths:
       tags: [修订]
       operationId: listVersionContributors
       summary: 版本贡献者
-      description: 设计。公开；按编辑次数倒序，最多 50 条；创建者始终包含（editCount=1）。
-      x-implementation-status: design
+      description: 已实现。公开；按编辑次数倒序，最多 50 条；创建者无修订时补 editCount=1。
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/VersionIdPath'
       responses:
@@ -1451,8 +1431,8 @@ paths:
       tags: [版本]
       operationId: favoriteVersion
       summary: 收藏版本
-      description: 设计。幂等 204；只能收藏已发布版本。
-      x-implementation-status: design
+      description: 已实现。幂等 204；当前所有版本视为已发布。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/VersionIdPath'
@@ -1467,8 +1447,8 @@ paths:
       tags: [版本]
       operationId: unfavoriteVersion
       summary: 取消收藏版本
-      description: 设计。幂等 204。
-      x-implementation-status: design
+      description: 已实现。幂等 204。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/VersionIdPath'
@@ -1535,8 +1515,8 @@ paths:
       tags: [评论]
       operationId: listCommentReplies
       summary: 回复列表
-      description: 设计。公开；`commentId` 必须是顶层评论，否则 404 `COMMENT_NOT_FOUND`；按创建时间正序，可分页。
-      x-implementation-status: design
+      description: 已实现。公开；`commentId` 必须是顶层评论，否则 404 `COMMENT_NOT_FOUND`；按创建时间正序，可分页。
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/CommentIdPath'
         - $ref: '#/components/parameters/PageParam'
@@ -1555,8 +1535,8 @@ paths:
       tags: [评论]
       operationId: deleteComment
       summary: 删除评论
-      description: 设计。仅作者可删（他人 403 `NOT_RESOURCE_OWNER`）；删顶层评论连带删除全部回复；物理删除，不留占位。
-      x-implementation-status: design
+      description: 已实现。仅作者可删（他人 403 `NOT_RESOURCE_OWNER`）；删顶层评论连带删除全部回复；物理删除，不留占位。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/CommentIdPath'
@@ -1573,8 +1553,8 @@ paths:
       tags: [修订]
       operationId: getRevision
       summary: 修订详情
-      description: 设计。公开（对象为草稿时仅属主）；返回单条修订、目标类型/ID 与对象名称。
-      x-implementation-status: design
+      description: 已实现。公开；返回单条修订、目标类型/ID 与对象名称。
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/RevisionIdPath'
       responses:
@@ -1592,11 +1572,11 @@ paths:
                   revisionNo: 3
                   editor: {id: 3c4d5e6f-7a8b-4c9d-0e1f-2a3b4c5d6e7f, displayName: 用户 B, avatarUrl: null}
                   changes:
-                    - {field: releaseDateText, oldValue: null, newValue: 2001—2002 年}
+                    - {field: releaseDate, oldValue: null, newValue: '2001-05-01'}
                   note: 补充版本范围
                   createdAt: '2026-10-30T08:00:00Z'
         '404':
-          description: 修订不存在（`REVISION_NOT_FOUND`）或对象为他人草稿
+          description: 修订不存在（`REVISION_NOT_FOUND`）
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2038,16 +2018,9 @@ components:
           maxItems: 6
           items: {type: string, enum: [WINDOWS, ANDROID, IOS, MACOS, LINUX, OTHER]}
         iconUrl: {type: [string, 'null'], description: 无图标为 null}
-        sourceUrl: {type: [string, 'null'], description: 设计文档新增}
-        tags:
-          type: array
-          items: {type: string}
-          description: 设计文档新增
-        status: {type: string, enum: [DRAFT, PUBLISHED], description: 设计文档新增}
-        publishedAt: {type: [string, 'null'], format: date-time, description: 设计文档新增}
-        versionCount: {type: integer, description: 设计文档新增，只统计已发布版本}
-        favoriteCount: {type: integer, description: 设计文档新增}
-        favoritedByMe: {type: boolean, description: 设计文档新增，匿名恒为 false}
+        versionCount: {type: integer, description: 系列下版本数}
+        favoriteCount: {type: integer}
+        favoritedByMe: {type: boolean, description: 匿名恒为 false}
         createdBy: {type: string, format: uuid}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
@@ -2070,10 +2043,13 @@ components:
 
     SeriesWithRevision:
       type: object
-      required: [series, revision]
+      required: [series]
       properties:
         series: {$ref: '#/components/schemas/Series'}
-        revision: {$ref: '#/components/schemas/RevisionRef'}
+        revision:
+          oneOf:
+            - $ref: '#/components/schemas/RevisionRef'
+            - type: 'null'
 
     Version:
       type: object
@@ -2081,28 +2057,13 @@ components:
       properties:
         id: {type: string, format: uuid}
         seriesId: {type: string, format: uuid}
-        versionNumber: {type: [string, 'null'], maxLength: 100, description: numberStatus=EXACT 时使用}
-        numberStatus: {type: string, enum: [EXACT, RANGE, UNKNOWN], description: 设计文档新增}
-        numberText: {type: [string, 'null'], maxLength: 100, description: numberStatus=RANGE 时的范围文本}
-        releaseDate: {type: [string, 'null'], format: date, description: dateStatus=EXACT 时使用}
-        dateStatus: {type: string, enum: [EXACT, RANGE, UNKNOWN], description: 设计文档新增}
-        releaseDateText: {type: [string, 'null'], maxLength: 100, description: dateStatus=RANGE 时的文本}
+        versionNumber: {type: [string, 'null'], maxLength: 100}
+        releaseDate: {type: [string, 'null'], format: date}
         platform: {type: string, enum: [WINDOWS, ANDROID, IOS, MACOS, LINUX, OTHER]}
-        platformText: {type: [string, 'null'], maxLength: 100, description: 平台补充说明}
         description: {type: [string, 'null'], maxLength: 5000}
-        body: {type: [string, 'null'], maxLength: 20000, description: 正文 Markdown 源文本}
-        sourceUrl: {type: [string, 'null'], maxLength: 500}
-        sourceNote: {type: [string, 'null'], maxLength: 200}
-        iconUrl: {type: [string, 'null']}
-        iconSource: {type: string, enum: [VERSION, SERIES, NONE], description: 版本图标回退来源}
-        status: {type: string, enum: [DRAFT, PUBLISHED]}
-        publishedAt: {type: [string, 'null'], format: date-time}
         commentCount: {type: integer, description: 含回复}
         favoriteCount: {type: integer}
         favoritedByMe: {type: boolean}
-        tags:
-          type: array
-          items: {type: string}
         createdBy: {type: string, format: uuid}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
@@ -2132,10 +2093,13 @@ components:
 
     VersionWithRevision:
       type: object
-      required: [version, revision]
+      required: [version]
       properties:
         version: {$ref: '#/components/schemas/Version'}
-        revision: {$ref: '#/components/schemas/RevisionRef'}
+        revision:
+          oneOf:
+            - $ref: '#/components/schemas/RevisionRef'
+            - type: 'null'
 
     SeriesBrief:
       type: object
@@ -2148,27 +2112,12 @@ components:
     CreateVersionRequest:
       type: object
       additionalProperties: false
-      required: [platform]
+      required: [versionNumber, platform]
       properties:
-        versionNumber: {type: [string, 'null'], maxLength: 100}
+        versionNumber: {type: string, minLength: 1, maxLength: 100}
         platform: {type: string, enum: [WINDOWS, ANDROID, IOS, MACOS, LINUX, OTHER]}
         releaseDate: {type: [string, 'null'], format: date, description: 严格 YYYY-MM-DD 的真实日期}
         description: {type: [string, 'null'], maxLength: 5000}
-        numberStatus: {type: string, enum: [EXACT, RANGE, UNKNOWN], default: EXACT, description: 设计文档新增}
-        numberText: {type: [string, 'null'], maxLength: 100}
-        dateStatus: {type: string, enum: [EXACT, RANGE, UNKNOWN], default: EXACT, description: 设计文档新增}
-        releaseDateText: {type: [string, 'null'], maxLength: 100}
-        platformText: {type: [string, 'null'], maxLength: 100}
-        body: {type: [string, 'null'], maxLength: 20000}
-        sourceUrl: {type: [string, 'null'], maxLength: 500}
-        sourceNote: {type: [string, 'null'], maxLength: 200}
-        tags:
-          type: array
-          items: {type: string, minLength: 1, maxLength: 20}
-          maxItems: 10
-        iconChoice: {type: string, enum: [INHERIT, UPLOAD, NONE], default: INHERIT}
-        screenshotsOmitted: {type: boolean, default: false, description: 明确选择「截图暂缺」}
-        status: {type: string, enum: [DRAFT, PUBLISHED], default: PUBLISHED}
 
     UpdateSeriesRequest:
       type: object
@@ -2181,11 +2130,6 @@ components:
           type: array
           maxItems: 6
           items: {type: string, enum: [WINDOWS, ANDROID, IOS, MACOS, LINUX, OTHER]}
-        sourceUrl: {type: [string, 'null'], maxLength: 500}
-        tags:
-          type: array
-          items: {type: string, minLength: 1, maxLength: 20}
-          maxItems: 10
         note: {type: [string, 'null'], maxLength: 200, description: 修订说明}
         expectedUpdatedAt: {type: string, format: date-time, description: 并发控制，不匹配返回 409}
 
@@ -2193,24 +2137,10 @@ components:
       type: object
       additionalProperties: false
       properties:
-        versionNumber: {type: [string, 'null'], maxLength: 100}
-        numberStatus: {type: string, enum: [EXACT, RANGE, UNKNOWN]}
-        numberText: {type: [string, 'null'], maxLength: 100}
-        releaseDate: {type: [string, 'null'], format: date}
-        dateStatus: {type: string, enum: [EXACT, RANGE, UNKNOWN]}
-        releaseDateText: {type: [string, 'null'], maxLength: 100}
+        versionNumber: {type: string, minLength: 1, maxLength: 100}
         platform: {type: string, enum: [WINDOWS, ANDROID, IOS, MACOS, LINUX, OTHER]}
-        platformText: {type: [string, 'null'], maxLength: 100}
-        description: {type: [string, 'null'], maxLength: 5000}
-        body: {type: [string, 'null'], maxLength: 20000}
-        sourceUrl: {type: [string, 'null'], maxLength: 500}
-        sourceNote: {type: [string, 'null'], maxLength: 200}
-        iconChoice: {type: string, enum: [INHERIT, UPLOAD, NONE]}
-        screenshotsOmitted: {type: boolean}
-        tags:
-          type: array
-          items: {type: string, minLength: 1, maxLength: 20}
-          maxItems: 10
+        releaseDate: {type: [string, 'null'], format: date, description: 传 null 或空串清空}
+        description: {type: [string, 'null'], maxLength: 5000, description: 传 null 或空串清空}
         note: {type: [string, 'null'], maxLength: 200}
         expectedUpdatedAt: {type: string, format: date-time}
 

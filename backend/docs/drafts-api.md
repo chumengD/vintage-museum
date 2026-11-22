@@ -161,9 +161,9 @@ V9 迁移给 `software_series`、`software_versions` 增加：
 
 ## 实施影响
 
-- `POST /api/series/{id}/publish`、`POST /api/versions/{id}/publish` 是新的创建型 POST，必须加入 `BusinessRequestPaths` 的请求防护识别。
+- `POST /api/series/{id}/publish`、`POST /api/versions/{id}/publish` 是新的创建型 POST，已由 P0 的 `ApiRequestPolicy` 自动覆盖 Origin、`X-App-Request` 与 CSRF 豁免，无需单独登记。
 - 现有查询方法（`SeriesService.list/detail`、`VersionService.list/detail`）需要默认过滤 `status='PUBLISHED'`，并新增「属主可见草稿」的分支。搜索、统计、收藏、评论、修订、贡献者的查询都要带同样过滤，漏一处就会泄露草稿。
-- V9 的唯一键变更需要先清理历史重复数据（理论上不存在），H2 上通过 `ALTER TABLE ... DROP CONSTRAINT` + 新建复合唯一索引实现。
+- V9 的唯一键变更需要先清理历史重复数据（理论上不存在），PostgreSQL 上通过 `ALTER TABLE ... DROP CONSTRAINT` + 新建复合唯一索引实现。
 - 发布时写入 `published_at` 只做一次；`updatedAt` 每次修改都更新。
 - 草稿箱 `missingFields` 由服务端计算，避免前端重复实现发布校验规则。
 

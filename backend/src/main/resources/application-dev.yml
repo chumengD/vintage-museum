@@ -10,13 +10,13 @@ server:
 
 spring:
   datasource:
-    url: jdbc:h2:file:./data/museum
-    username: museum_dev
-    password: ${MUSEUM_DB_PASSWORD:local-demo-only}
-    driver-class-name: org.h2.Driver
+    # 本机 PostgreSQL 17；首次使用先执行 scripts/init-postgres.sql 建角色与库。
+    # 部署时用 MUSEUM_DB_URL / MUSEUM_DB_USERNAME / MUSEUM_DB_PASSWORD 覆盖。
+    url: ${MUSEUM_DB_URL:jdbc:postgresql://127.0.0.1:5432/museum}
+    username: ${MUSEUM_DB_USERNAME:museum_app}
+    password: ${MUSEUM_DB_PASSWORD:museum-dev-only}
+    driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
+      # 表结构只由 Flyway 管理，这里只做校验，禁止改成 update。
       ddl-auto: validate
-  h2:
-    console:
-      enabled: false

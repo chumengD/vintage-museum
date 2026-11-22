@@ -1,0 +1,19 @@
+# 本地 Maven 缓存（体积大，不入库）
+.maven/
+
+# 本机运行数据与密钥（H2 数据库、JWT 密钥等）
+data/
+
+# 误生成的临时输出
+tatus
+
+# 后端本地工作目录
+backend/.tmp/
+backend/target/
+backend/.maven/
+backend/data/
+backend/.idea/
+
+# 日志与环境变量
+*.log
+.env

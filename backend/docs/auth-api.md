@@ -96,9 +96,10 @@ GET 接口不要求 X-App-Request；跨域访问仍需通过 CORS 白名单。
 
 ## 请求防护与前端联调
 
-注册、登录、退出 POST 统一校验 Origin 白名单和 X-App-Request: museum-web。
-该自定义头不是密码；与严格的来源检查、CORS 配合，替代这三个接口的默认 CSRF token 检查。其余请求保留默认 CSRF 保护。
+所有 `/api` 写请求（POST/PUT/PATCH/DELETE）统一校验 Origin 白名单和 `X-App-Request: museum-web`；GET/HEAD 不要求。
+该自定义头不是密码；与严格的来源检查、CORS 配合，替代 `/api` 写请求的默认 CSRF token 检查。非 `/api` 写请求仍保留默认 CSRF 保护。
 白名单沿用 MUSEUM_ALLOWED_ORIGINS（逗号分隔的明确来源）；默认本地 5173、3000、8080 端口。
+JWT 对公开 GET 采用可选认证：无效或过期 Cookie 按匿名处理，不返回 401；受保护端点仍返回 TOKEN_EXPIRED/TOKEN_INVALID/AUTH_INVALID，无 Cookie 返回 AUTH_REQUIRED。
 
 跨域前端请求设置 credentials: include，浏览器自动处理 Set-Cookie；不能在前端读取 Set-Cookie。
 推荐开发代理把 /api 转发到后端。前后端应使用一致的主机名：localhost 配 localhost，127.0.0.1 配 127.0.0.1；不要混用两者，否则 Cookie 和 SameSite 规则可能使凭据无法发送。
@@ -130,5 +131,5 @@ HTTP Client 示例中的 Origin 是模拟请求头，不代表它运行在浏览
 
 ## 验证覆盖
 
-自动测试包含正确/错误密码、账号不存在、Unicode 和空白密码、邮箱不能登录、无凭据、Bearer 不被接受、JWT 过期/篡改/算法/必要字段、用户禁用及删除、重复登录、浏览器 Cookie 退出与旧 JWT 重放、改密码不自动撤销、来源检查、CORS、限速、安全 Cookie 属性、开发密钥重启复用和密钥配置失败。
+自动测试包含正确/错误密码、账号不存在、Unicode 和空白密码、邮箱不能登录、无凭据、Bearer 不被接受、JWT 过期/篡改/算法/必要字段、用户禁用及删除、重复登录、浏览器 Cookie 退出与旧 JWT 重放、改密码不自动撤销、所有 API 写请求的 Origin/X-App-Request/CSRF 防护、公开 GET 的可选认证、CORS、限速、安全 Cookie 属性、开发密钥重启复用和密钥配置失败。
 测试使用独立数据库，不修改已有开发账号。
