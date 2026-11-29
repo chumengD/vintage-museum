@@ -1,9 +1,9 @@
 package cn.digitalmemory.museum.comment;
 
 import cn.digitalmemory.museum.common.ApiException;
+import cn.digitalmemory.museum.content.ContentVisibility;
 import cn.digitalmemory.museum.user.User;
 import cn.digitalmemory.museum.user.UserRepository;
-import cn.digitalmemory.museum.version.SoftwareVersion;
 import cn.digitalmemory.museum.version.VersionRepository;
 import java.time.Instant;
 import java.util.*;
@@ -20,18 +20,24 @@ public class CommentService {
     private final VersionRepository versions;
     private final UserRepository users;
     private final TransactionTemplate transactions;
+    private final ContentVisibility visibility;
 
     public CommentService(CommentRepository comments, VersionRepository versions, UserRepository users,
-                          TransactionTemplate transactions) {
+                          TransactionTemplate transactions, ContentVisibility visibility) {
         this.comments = comments;
         this.versions = versions;
         this.users = users;
         this.transactions = transactions;
+        this.visibility = visibility;
     }
 
     public CommentList listTopLevel(UUID versionId, String sort, int page, int size) {
+        return listTopLevel(versionId, sort, page, size, null);
+    }
+
+    public CommentList listTopLevel(UUID versionId, String sort, int page, int size, UUID viewer) {
         validatePage(page, size);
-        version(versionId);
+        visibility.requirePublishedVersion(versionId);
         var newest = sortOrder(sort);
         var pageable = PageRequest.of(page, size, topLevelSort(newest));
         var result = comments.findByVersionIdAndParentIdIsNull(versionId, pageable);
@@ -59,12 +65,17 @@ public class CommentService {
     }
 
     public CommentList listReplies(UUID commentId, int page, int size) {
+        return listReplies(commentId, page, size, null);
+    }
+
+    public CommentList listReplies(UUID commentId, int page, int size, UUID viewer) {
         validatePage(page, size);
         var parent = comments.findById(commentId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "COMMENT_NOT_FOUND", "评论不存在"));
         if (parent.getParentId() != null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "COMMENT_NOT_FOUND", "评论不存在");
         }
+        visibility.requirePublishedVersion(parent.getVersionId());
         var pageable = PageRequest.of(page, size,
                 Sort.by(Sort.Order.asc("createdAt"), Sort.Order.asc("id")));
         var result = comments.findByParentId(commentId, pageable);
@@ -77,13 +88,14 @@ public class CommentService {
     }
 
     public CommentView create(UUID versionId, CreateCommentRequest request, UUID userId) {
+        visibility.requirePublishedVersion(versionId);
         String content = request.content() == null ? "" : request.content().strip();
         if (content.isEmpty() || content.length() > 1000) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "请检查输入字段",
                     Map.of("content", "评论内容须为 1～1000 字符"));
         }
         var saved = transactions.execute(status -> {
-            var parentVersion = version(versionId);
+            var parentVersion = visibility.requirePublishedVersion(versionId);
             validateParent(versionId, request.parentId());
             var comment = comments.saveAndFlush(new VersionComment(versionId, request.parentId(), userId, content));
             parentVersion.markUpdated();
@@ -107,11 +119,6 @@ public class CommentService {
             comments.delete(comment);
             return null;
         });
-    }
-
-    private SoftwareVersion version(UUID versionId) {
-        return versions.findById(versionId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "VERSION_NOT_FOUND", "版本不存在"));
     }
 
     private void validateParent(UUID versionId, UUID parentId) {
@@ -146,15 +153,26 @@ public class CommentService {
         second.forEach(comment -> ids.add(comment.getAuthorId()));
         var result = new HashMap<UUID, AuthorView>();
         for (User user : users.findAllById(ids)) {
-            result.put(user.getId(), new AuthorView(user.getId(), user.getUsername(), null));
+            result.put(user.getId(), new AuthorView(user.getId(), displayName(user), avatarUrl(user)));
         }
         return result;
     }
 
     private AuthorView author(UUID userId) {
         return users.findById(userId)
-                .map(user -> new AuthorView(user.getId(), user.getUsername(), null))
+                .map(user -> new AuthorView(user.getId(), displayName(user), avatarUrl(user)))
                 .orElseGet(() -> new AuthorView(userId, "未知用户", null));
+    }
+
+    private static String displayName(User user) {
+        var name = user.getDisplayName();
+        return name == null || name.isBlank() ? user.getUsername() : name;
+    }
+
+    private static String avatarUrl(User user) {
+        return user.getAvatarStorageKey() == null
+                ? null
+                : "/api/users/" + user.getId() + "/avatar";
     }
 
     private CommentView view(VersionComment comment, Map<UUID, AuthorView> authors, long replyCount,

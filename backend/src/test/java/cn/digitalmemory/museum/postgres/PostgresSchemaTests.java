@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * mvn -Dmaven.repo.local=.maven/repository test -Dtest=PostgresSchemaTests
  * </pre>
  *
- * 上下文启动本身即是断言：Flyway 在 PostgreSQL 上重放 V1–V5，Hibernate 用
+ * 上下文启动本身即是断言：Flyway 在 PostgreSQL 上重放 V1–V10，Hibernate 用
  * PostgreSQL 方言执行 ddl-auto=validate，任何 UUID/Instant/长度映射不一致都会启动失败。
  */
 @EnabledIfEnvironmentVariable(named = "MUSEUM_TEST_PG_URL", matches = ".+")
@@ -41,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.datasource.driver-class-name=org.postgresql.Driver"
 })
 class PostgresSchemaTests {
-    private static final int MIGRATION_COUNT = 5;
+    private static final int MIGRATION_COUNT = 10;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -59,7 +59,7 @@ class PostgresSchemaTests {
 
         assertThat(history).hasSize(MIGRATION_COUNT);
         assertThat(history).extracting(row -> row.get("version"))
-                .containsExactly("1", "2", "3", "4", "5");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
         assertThat(history).extracting(row -> row.get("success")).containsOnly(true);
     }
 
@@ -69,6 +69,9 @@ class PostgresSchemaTests {
         assertThat(columnType("app_users", "created_at")).isEqualTo("timestamp with time zone");
         assertThat(columnType("software_series", "id")).isEqualTo("uuid");
         assertThat(columnType("version_screenshots", "version_id")).isEqualTo("uuid");
+        assertThat(columnType("app_users", "display_name")).isEqualTo("character varying");
+        assertThat(columnType("app_users", "bio")).isEqualTo("character varying");
+        assertThat(columnType("app_users", "avatar_storage_key")).isEqualTo("character varying");
     }
 
     @Test

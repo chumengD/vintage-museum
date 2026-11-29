@@ -8,8 +8,10 @@
 已实现版本截图单张上传、多张关联、公开分页列表与图片读取，详见 [截图接口说明](docs/screenshot-api.md) 和 `api/screenshot.http`。
 已实现版本评论与回复、系列/版本收藏与「我的收藏」，详见 [评论接口说明](docs/comments-api.md) 与 [收藏接口说明](docs/favorites-api.md)。
 已实现系列/版本编辑、删除、修改历史与贡献者，详见 [编辑与修改历史](docs/editing-api.md)。
+已实现个人资料编辑、头像上传/读取/删除、公开贡献者档案与统计、公开/本人贡献列表，详见 [个人资料接口](docs/profile-api.md) 与 [个人主页业务逻辑](docs/profile-page.md)。
+已实现草稿与发布（V9 + V12 最小子集）：草稿仅属主可见、草稿箱、系列/版本发布五项校验、影子唯一键与公开查询状态过滤，详见 [草稿与发布](docs/drafts-api.md)。
 
-已设计但尚未实现的能力（只有文档，没有代码）：草稿与发布、个人资料与公开贡献者档案、标签/来源/版本图标、修改密码与找回密码、服务端搜索与统计。先从 [接口设计总览](docs/api-overview.md) 读约定与权限矩阵，再按模块查看 [草稿与发布](docs/drafts-api.md)、[个人资料](docs/profile-api.md)、[标签与来源](docs/tags-source-icon-api.md)、[密码](docs/password-api.md)、[搜索与统计](docs/search-stats-api.md)。
+已设计但尚未实现的能力（只有文档，没有代码）：标签/来源/版本图标、修改密码与找回密码、服务端搜索与统计。先从 [接口设计总览](docs/api-overview.md) 读约定与权限矩阵，再按模块查看 [标签与来源](docs/tags-source-icon-api.md)、[密码](docs/password-api.md)、[搜索与统计](docs/search-stats-api.md)。
 
 ## 在 IntelliJ IDEA 中运行
 
@@ -32,6 +34,7 @@
 脚本幂等创建应用账号 `museum_app`（开发演示口令 `museum-dev-only`）、开发库 `museum` 和冒烟测试库 `museum_test`，并检查数据库编码必须为 UTF8。
 连接信息可用 `MUSEUM_DB_URL` / `MUSEUM_DB_USERNAME` / `MUSEUM_DB_PASSWORD` 覆盖；公开部署必须使用强口令和独立部署配置，此开发配置不用于公开服务。
 开发环境首次启动会自动在 `data/jwt-secret.key` 保存随机 JWT 密钥；重启沿用，不要删除或提交。
+用户头像默认保存在 `data/uploads/avatars/`，可用 `MUSEUM_AVATARS_DIR`（或 `museum.storage.avatars`）覆盖；头像由服务端统一重编码为 PNG。
 不需要手动配置开发密钥。部署时应启用独立配置，并通过 `MUSEUM_JWT_SECRET` 提供 Base64 编码的安全随机密钥。
 
 ## 命令行
@@ -70,8 +73,8 @@ mvn -Dmaven.repo.local=.maven/repository spring-boot:run
 ```
 
 项目骨架已通过构建、数据库及启动检查，用户已确认能够在 IDEA 启动。
-93 项自动测试通过（另有 3 项 PostgreSQL 用例在未设置 MUSEUM_TEST_PG_URL 时跳过），覆盖注册、邮箱及数据库升级、登录、JWT 校验、Cookie 退出、统一 API 写请求防护（Origin、X-App-Request、CSRF 豁免、公开 GET 可选认证）、系列与图标、版本及截图上传、图片限制、失败清理、评论与回复、收藏与我的收藏、编辑/删除/修订/贡献者及公开浏览，使用隔离数据库和测试上传目录。
-另在真实 PostgreSQL 17 上验证：显式提供 `MUSEUM_TEST_PG_URL` 后，`PostgresSchemaTests` 的 3 项用例通过（重放全部 8 个 Flyway 迁移、Hibernate `validate`、UUID 与 `timestamp with time zone` 往返）；用打包后的 jar 连接 `museum` 库完成注册 201、登录 200、`/api/auth/me` 200、创建系列/版本/截图各 201、读取截图图片 200。
+102 项自动测试通过（另有 3 项 PostgreSQL 用例在未设置 MUSEUM_TEST_PG_URL 时跳过），覆盖注册、邮箱及数据库升级、登录、JWT 校验、Cookie 退出、统一 API 写请求防护（Origin、X-App-Request、CSRF 豁免、公开 GET 可选认证）、系列与图标、版本及截图上传、图片限制、失败清理、评论与回复、收藏与我的收藏、编辑/删除/修订/贡献者、个人资料与头像、公开档案与统计、公开/本人贡献列表、草稿与发布（可见性、草稿箱、五项校验、发布后公开）及公开浏览，使用隔离数据库和测试上传目录。
+另在真实 PostgreSQL 17 上验证：显式提供 `MUSEUM_TEST_PG_URL` 后，`PostgresSchemaTests` 的 3 项用例通过（重放全部 10 个 Flyway 迁移（V1–V10）、Hibernate `validate`、UUID 与 `timestamp with time zone` 往返、V10 三列类型）；用打包后的 jar 连接 `museum` 库完成注册 201、登录 200、`/api/auth/me` 200、创建系列/版本/截图各 201、读取截图图片 200。
 重启该 jar 后 Flyway 输出 `Schema "public" is up to date. No migration necessary.`，原账号登录与系列列表仍返回 200，确认迁移可重复执行且数据持久保存。冒烟测试账号、系列与上传文件位于隔离库和 `target/smoke/`，不进版本库。
 
 ## 账号规则

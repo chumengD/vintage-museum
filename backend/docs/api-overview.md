@@ -1,19 +1,19 @@
 # 接口设计总览
 
-本文是接口设计总纲：约定、权限、错误码、数据模型、数据库迁移，以及实现时必须同步改动的安全配置。收藏与评论已按最小闭环实现（V6/V7），编辑、删除、修订与贡献者已按 V8-A 实现（V8）；其余模块仍为设计稿，逐接口说明见下表。
+本文是接口设计总纲：约定、权限、错误码、数据模型、数据库迁移，以及实现时必须同步改动的安全配置。收藏与评论已按最小闭环实现（V6/V7），编辑、删除、修订与贡献者已按 V8-A 实现（V8），个人资料、头像、公开档案与贡献列表已按 V10 实现，草稿与发布已按 V9 + V12 最小子集实现；标签、密码、搜索统计仍为设计稿，逐接口说明见下表。
 
 | 模块 | 文档 | 覆盖原型 | 状态 |
 | --- | --- | --- | --- |
 | 收藏 | [收藏接口](favorites-api.md) | 00-主页、01-系列详情、02-内容详情、04-我的收藏 | 已实现（V6） |
 | 评论与回复 | [评论接口](comments-api.md) | 02-内容详情 | 已实现（V7） |
 | 编辑、删除、修改历史 | [编辑接口](editing-api.md) | 02-内容详情、05-个人主页 | 已实现（V8） |
-| 草稿与发布 | [草稿接口](drafts-api.md) | 03-发布内容、03-发布版本、05-个人主页、06-创建系列 | 设计 |
-| 个人资料与公开档案 | [资料接口](profile-api.md) | 05-个人主页 | 设计 |
+| 草稿与发布 | [草稿接口](drafts-api.md) | 03-发布内容、03-发布版本、05-个人主页、06-创建系列 | 已实现（V9 + V12 最小子集） |
+| 个人资料与公开档案 | [资料接口](profile-api.md)、[页面逻辑](profile-page.md) | 05-个人主页 | 已实现（V10） |
 | 标签、来源、版本图标、截图补充字段 | [标签与来源接口](tags-source-icon-api.md) | 01、02、03、06 | 设计 |
 | 修改密码与找回密码 | [密码接口](password-api.md) | 无（账号能力） | 设计 |
 | 搜索与统计 | [搜索与统计接口](search-stats-api.md) | 00-主页、05-个人主页 | 设计 |
 
-已实现的能力见 [系列接口](series-api.md)、[版本接口](version-api.md)、[截图接口](screenshot-api.md)、[注册接口](register-api.md)、[登录接口](auth-api.md)、[收藏接口](favorites-api.md)、[评论接口](comments-api.md)、[编辑与修改历史](editing-api.md)。剩余模块实施时按依赖顺序落地，不再严格按文档排列。
+已实现的能力见 [系列接口](series-api.md)、[版本接口](version-api.md)、[截图接口](screenshot-api.md)、[注册接口](register-api.md)、[登录接口](auth-api.md)、[收藏接口](favorites-api.md)、[评论接口](comments-api.md)、[编辑与修改历史](editing-api.md)、[个人资料与公开档案](profile-api.md)、[草稿与发布](drafts-api.md)。剩余模块实施时按依赖顺序落地，不再严格按文档排列。
 
 ## 通用约定
 
@@ -36,11 +36,11 @@
 | 操作 | 匿名 | 登录用户 | 创建者 | 说明 |
 | --- | --- | --- | --- | --- |
 | 浏览已发布系列/版本/截图/评论/标签/档案 | 允许 | 允许 | 允许 | 默认公开 |
-| 创建系列、创建版本 | 拒绝 | 允许 | — | 直接创建，均视为公开内容 |
+| 创建系列、创建版本 | 拒绝 | 允许 | — | 默认 `PUBLISHED`；`status=DRAFT` 时仅属主可见 |
 | 编辑已发布系列/版本 | 拒绝 | 允许 | 允许 | 维基式协作，写修改历史 |
 | 删除系列/版本 | 拒绝 | 拒绝 | 允许 | 非创建者 403 `NOT_RESOURCE_OWNER` |
 | 查看/编辑/发布/删除自己的草稿 | 拒绝 | 允许（仅本人） | 允许 | 他人访问 404，不泄露存在性 |
-| 收藏/取消收藏 | 拒绝 | 允许 | 允许 | 只能收藏已发布对象；V9 落地前对象均视为已发布 |
+| 收藏/取消收藏 | 拒绝 | 允许 | 允许 | 只能收藏已发布对象 |
 | 发表评论/回复 | 拒绝 | 允许 | 允许 | 回复不能再被回复 |
 | 删除评论 | 拒绝 | 仅作者 | 仅作者 | 顶层评论删除时连带回复 |
 | 修改个人资料/头像/密码 | 拒绝 | 允许（仅本人） | — | 公开档案不暴露邮箱 |
@@ -56,7 +56,8 @@
 | --- | --- | --- |
 | `COMMENT_NOT_FOUND` | 404 | 评论不存在或已删除 |
 | `COMMENT_PARENT_INVALID` | 400 | 父评论不存在、跨版本或本身是回复 |
-| `NOT_RESOURCE_OWNER` | 403 | 只有创建者可以执行（删除、发布草稿） |
+| `NOT_RESOURCE_OWNER` | 403 | 只有创建者可以删除（删除他人已发布对象） |
+| `SERIES_NOT_PUBLISHED` | 409 | 在草稿系列下创建已发布版本，或发布其下版本 |
 | `SERIES_NOT_EMPTY` | 409 | 系列下仍有版本，禁止删除 |
 | `ALREADY_PUBLISHED` | 409 | 对象已是发布状态，不能重复发布 |
 | `CONCURRENT_MODIFICATION` | 409 | `expectedUpdatedAt` 与当前不一致 |
@@ -73,18 +74,18 @@
 
 ## 数据模型
 
-新增 7 张表，其中 `favorites`（V6）、`version_comments`（V7）、`content_revisions`（V8）已落地；其余 4 张仍为设计。扩展 4 张既有表的字段仍属后续模块。字段名与 Java 实体使用驼峰、数据库使用下划线。
+新增 7 张表，其中 `favorites`（V6）、`version_comments`（V7）、`content_revisions`（V8）已落地；其余 4 张仍为设计。既有表扩展中 `app_users` 的 V10 三列、`software_series`/`software_versions` 的 V9 草稿字段已落地；标签、正文、来源等字段仍属后续模块。字段名与 Java 实体使用驼峰、数据库使用下划线。
 
 ```
 app_users (既有, V10/V13 扩展)
   display_name, bio, avatar_storage_key, email_verified_at, token_version
 
-software_series (既有, V9/V12 扩展)
-  status, published_at, source_url
+software_series (既有, V9 扩展)
+  status, published_at, published_normalized_name
 
-software_versions (既有, V9/V12 扩展)
-  status, published_at, number_status, date_status, release_date_text,
-  platform_text, body, source_url, source_note, icon_storage_key
+software_versions (既有, V9 扩展)
+  status, published_at, published_normalized_number, number_status, number_text,
+  date_status, release_date_text, icon_choice, screenshots_omitted
 
 version_screenshots (既有, V12 扩展)
   source_text, time_text
@@ -125,13 +126,13 @@ password_reset_tokens (V13)
 | V6 | `favorites` 表及唯一键、索引（已实现） |
 | V7 | `version_comments` 表及索引；`content` 1～1000 字符由业务层校验（已实现） |
 | V8 | `content_revisions` 表及唯一键、索引（已实现） |
-| V9 | `software_series`、`software_versions` 加 `status`（默认 `PUBLISHED`）、`published_at`；系列唯一键改为 `(normalized_name, status)`，版本唯一键改为 `(series_id, platform, normalized_number, status)`（设计） |
-| V10 | `app_users` 加 `display_name`、`bio`、`avatar_storage_key`（设计） |
+| V9 | `software_series`、`software_versions` 加 `status`（默认 `PUBLISHED`）、`published_at`、影子唯一列；版本另加三态版本号/时间、图标选择、截图暂缺字段；放宽草稿必填列（已实现） |
+| V10 | `app_users` 加 `display_name`、`bio`、`avatar_storage_key`（已实现，`V10__add_user_profile.sql`） |
 | V11 | `tags`、`series_tags`、`version_tags`（设计） |
-| V12 | 版本三态字段、正文、来源、图标键；截图 `source_text`、`time_text`；系列 `source_url`（设计） |
+| V12 | 正文、来源、标签、截图 `source_text`/`time_text`、系列 `source_url` 等扩展（设计；V9 已先落地发布所需的三态/图标/截图暂缺字段） |
 | V13 | `app_users` 加 `email_verified_at`、`token_version`；`password_reset_tokens`（设计） |
 
-迁移只新增，不修改 V1～V5，也不需要删库。V6/V7 已随 P1 落地，V8 已随 V8-A 落地；V9 尚未实现，落地时其默认值保证历史数据自动视为已发布，`published_at` 由迁移填充为 `created_at`。
+迁移只新增，不修改 V1～V5，也不需要删库。V6/V7 已随 P1 落地，V8 已随 V8-A 落地，V9 已随草稿与发布落地，V10 已随个人主页模块落地。当前实际迁移为 V1～V10 共 10 个；V9 默认值保证历史数据自动视为已发布，`published_at` 由迁移填充为 `created_at`。
 
 ## 实施影响
 
@@ -146,7 +147,7 @@ password_reset_tokens (V13)
 3. `auth/JwtAuthenticationFilter.java`
    - 所有 `/api` 请求尝试解析 Cookie；无效/过期不再直接写 401，而是存入 request attribute。公开 GET 匿名继续，受保护端点由 `authenticationEntryPoint` 返回 TOKEN_EXPIRED/TOKEN_INVALID/AUTH_INVALID；无 Cookie 返回 AUTH_REQUIRED。
 4. 上传目录
-   - 新增 `data/uploads/version-icons/`、`data/uploads/avatars/`，通过 `museum.storage.*` 配置，与现有图标、截图目录一起备份。
+   - 新增 `data/uploads/version-icons/`、`data/uploads/avatars/`（V10 已使用），通过 `museum.storage.*` 配置，与现有截图目录一起备份。
 5. 定时任务
    - 清理过期 `password_reset_tokens` 与孤儿上传文件，建议每日一次，先只做删除过期令牌。
 
@@ -159,11 +160,11 @@ password_reset_tokens (V13)
 | 00-主页 | 全局搜索、卡片收藏按钮、分类标签、内容数、最近更新、统计 | `GET /api/search`、`GET /api/series`、`PUT/DELETE /api/series/{id}/favorite`、`GET /api/stats/overview` |
 | 01-系列详情-版本链 | 收藏、添加版本、查找版本、平台筛选、分类标签、版本节点数、按平台版本链 | `GET /api/series/{id}`、`GET /api/series/{id}/versions`、`POST /api/series/{id}/versions`、`PUT /api/series/{id}/favorite`、`GET /api/series/{id}/stats` |
 | 02-内容详情 | 编辑本版本、收藏、贡献者、查看修改历史、三态版本号/时间/平台、版本链入口、截图及说明来源、正文、讨论与回复、加载更多 | `PATCH /api/versions/{id}`、`PUT /api/versions/{id}/favorite`、`GET /api/versions/{id}/contributors`、`GET /api/versions/{id}/revisions`、`GET /api/versions/{id}/screenshots`、`PATCH /api/screenshots/{id}`、`GET|POST /api/versions/{id}/comments`、`GET /api/comments/{id}/replies` |
-| 03-发布内容 | 所属系列、内容分类、标题、版本号、平台、发布日期、说明、截图/附件、资料来源链接、保存草稿/预览/发布 | `POST /api/series/{id}/versions`（本期仅 versionNumber/platform/releaseDate/description）、`GET /api/versions/{id}`、`POST /api/versions/{id}/publish`（设计） |
-| 03-发布版本 | 五项显式选择（版本号/时间/平台/图标/截图）、上传版本图标、截图说明与时间范围与来源、正文 Markdown、草稿/预览/发布 | `POST /api/series/{id}/versions`、`POST /api/versions/{id}/icon`、`PATCH /api/versions/{id}`、`POST /api/versions/{id}/publish` |
+| 03-发布内容 | 所属系列、内容分类、标题、版本号、平台、发布日期、说明、截图/附件、资料来源链接、保存草稿/预览/发布 | `POST /api/series/{id}/versions`（已支持 `status` 与三态字段）、`GET /api/versions/{id}`、`POST /api/versions/{id}/publish`（已实现） |
+| 03-发布版本 | 五项显式选择（版本号/时间/平台/图标/截图）、上传版本图标、截图说明与时间范围与来源、正文 Markdown、草稿/预览/发布 | `POST /api/series/{id}/versions`、`PATCH /api/versions/{id}`、`POST /api/versions/{id}/publish`；三态/截图暂缺已实现，版本图标上传、正文、来源仍设计 |
 | 04-我的收藏 | 系列/内容两个 tab、收藏数、搜索收藏、卡片字段 | `GET /api/me/favorites?target=SERIES|VERSION&q=` |
-| 05-个人主页 | 头像、用户名、简介、编辑资料、统计数字、我的发布/我创建的系列/草稿箱、编辑/删除/继续编辑 | `PATCH /api/me/profile`、`POST /api/me/avatar`、`GET /api/users/{id}`、`GET /api/me/contributions`、`GET /api/me/drafts`、`PATCH/DELETE /api/series|versions/{id}` |
-| 06-创建系列 | 名称、分类、平台、上传图标、简介、标签、官网/资料来源、保存草稿/预览/创建 | `POST /api/series`（含 `status`、`tags`、`sourceUrl`）、`GET /api/tags` |
+| 05-个人主页 | 头像、用户名、简介、编辑资料、统计数字、我的发布/我创建的系列/草稿箱、编辑/删除/继续编辑 | `PATCH /api/me/profile`、`POST|DELETE /api/me/avatar`、`GET /api/users/{id}`、`GET /api/users/{id}/avatar`、`GET /api/users/{id}/contributions`、`GET /api/me/contributions`、`PATCH/DELETE /api/series|versions/{id}`、`GET /api/me/drafts`（已实现） |
+| 06-创建系列 | 名称、分类、平台、上传图标、简介、标签、官网/资料来源、保存草稿/预览/创建 | `POST /api/series`（已支持 `status`；`tags`/`sourceUrl` 仍设计）、`GET /api/tags`（设计） |
 
 原型中「内容」统一对应现有「版本」实体（决策 D13），不新增文章表。
 

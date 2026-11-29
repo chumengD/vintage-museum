@@ -16,6 +16,10 @@ public interface CommentRepository extends JpaRepository<VersionComment, UUID> {
 
     long countByVersionId(UUID versionId);
 
+    Page<VersionComment> findByAuthorId(UUID authorId, Pageable pageable);
+
+    long countByAuthorId(UUID authorId);
+
     List<VersionComment> findByParentIdIn(Collection<UUID> parentIds);
 
     long deleteByParentId(UUID parentId);

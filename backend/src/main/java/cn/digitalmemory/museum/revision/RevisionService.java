@@ -1,8 +1,10 @@
 package cn.digitalmemory.museum.revision;
 
 import cn.digitalmemory.museum.common.ApiException;
+import cn.digitalmemory.museum.content.ContentVisibility;
 import cn.digitalmemory.museum.series.SeriesRepository;
 import cn.digitalmemory.museum.series.SoftwareSeries;
+import cn.digitalmemory.museum.user.User;
 import cn.digitalmemory.museum.user.UserRepository;
 import cn.digitalmemory.museum.version.SoftwareVersion;
 import cn.digitalmemory.museum.version.VersionRepository;
@@ -25,14 +27,16 @@ public class RevisionService {
     private final VersionRepository versions;
     private final UserRepository users;
     private final ObjectMapper json;
+    private final ContentVisibility visibility;
 
     public RevisionService(RevisionRepository revisions, SeriesRepository series, VersionRepository versions,
-                           UserRepository users, ObjectMapper json) {
+                           UserRepository users, ObjectMapper json, ContentVisibility visibility) {
         this.revisions = revisions;
         this.series = series;
         this.versions = versions;
         this.users = users;
         this.json = json;
+        this.visibility = visibility;
     }
 
     public RevisionSummary record(RevisionTargetType targetType, UUID targetId, UUID editorId,
@@ -46,8 +50,12 @@ public class RevisionService {
     }
 
     public RevisionListing list(RevisionTargetType targetType, UUID targetId, int page, int size) {
+        return list(targetType, targetId, page, size, null);
+    }
+
+    public RevisionListing list(RevisionTargetType targetType, UUID targetId, int page, int size, UUID viewer) {
         validatePage(page, size);
-        requireTarget(targetType, targetId);
+        requireTarget(targetType, targetId, viewer);
         var result = revisions.findByTargetTypeAndTargetId(targetType, targetId,
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("revisionNo"))));
         var editorIds = result.getContent().stream().map(ContentRevision::getEditorId).distinct().toList();
@@ -59,9 +67,13 @@ public class RevisionService {
     }
 
     public RevisionDetail detail(UUID revisionId) {
+        return detail(revisionId, null);
+    }
+
+    public RevisionDetail detail(UUID revisionId, UUID viewer) {
         var revision = revisions.findById(revisionId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "REVISION_NOT_FOUND", "修订不存在"));
-        var target = requireTarget(revision.getTargetType(), revision.getTargetId());
+        var target = requireTarget(revision.getTargetType(), revision.getTargetId(), viewer);
         var editor = editors(List.of(revision.getEditorId())).get(revision.getEditorId());
         return new RevisionDetail(revision.getId(), revision.getTargetType().name(), revision.getTargetId(),
                 target.label(), revision.getRevisionNo(), editor, parseChanges(revision.getChanges()),
@@ -69,7 +81,11 @@ public class RevisionService {
     }
 
     public ContributorListing contributors(RevisionTargetType targetType, UUID targetId) {
-        var target = requireTarget(targetType, targetId);
+        return contributors(targetType, targetId, null);
+    }
+
+    public ContributorListing contributors(RevisionTargetType targetType, UUID targetId, UUID viewer) {
+        var target = requireTarget(targetType, targetId, viewer);
         var rows = revisions.findContributorRows(targetType, targetId);
         var editorIds = rows.stream().map(row -> (UUID) row[0]).toList();
         var editors = editors(editorIds);
@@ -98,17 +114,16 @@ public class RevisionService {
                 parseChanges(revision.getChanges()), revision.getNote(), revision.getCreatedAt());
     }
 
-    private TargetInfo requireTarget(RevisionTargetType targetType, UUID targetId) {
+    private TargetInfo requireTarget(RevisionTargetType targetType, UUID targetId, UUID viewer) {
         if (targetType == RevisionTargetType.SERIES) {
-            var record = series.findById(targetId)
-                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SERIES_NOT_FOUND", "系列不存在"));
+            var record = visibility.requireSeries(targetId, viewer);
             return new TargetInfo(record.getName(), record.getCreatedBy(), record.getCreatedAt());
         }
-        var record = versions.findById(targetId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "VERSION_NOT_FOUND", "版本不存在"));
+        var record = visibility.requireVersion(targetId, viewer);
+        String number = record.getVersionNumber() == null ? "未命名版本" : record.getVersionNumber();
         String label = series.findById(record.getSeriesId())
-                .map(parent -> parent.getName() + " " + record.getVersionNumber() + " 版本记录")
-                .orElse(record.getVersionNumber() + " 版本记录");
+                .map(parent -> parent.getName() + " " + number + " 版本记录")
+                .orElse(number + " 版本记录");
         return new TargetInfo(label, record.getCreatedBy(), record.getCreatedAt());
     }
 
@@ -116,12 +131,23 @@ public class RevisionService {
         var result = new HashMap<UUID, EditorView>();
         if (ids.isEmpty()) return result;
         for (var user : users.findAllById(ids)) {
-            result.put(user.getId(), new EditorView(user.getId(), user.getUsername(), null));
+            result.put(user.getId(), new EditorView(user.getId(), displayName(user), avatarUrl(user)));
         }
         for (var id : ids) {
             result.putIfAbsent(id, new EditorView(id, "已注销用户", null));
         }
         return result;
+    }
+
+    private static String displayName(User user) {
+        var name = user.getDisplayName();
+        return name == null || name.isBlank() ? user.getUsername() : name;
+    }
+
+    private static String avatarUrl(User user) {
+        return user.getAvatarStorageKey() == null
+                ? null
+                : "/api/users/" + user.getId() + "/avatar";
     }
 
     private String writeChanges(List<Change> changes) {

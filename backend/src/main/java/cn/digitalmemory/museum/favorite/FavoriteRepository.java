@@ -20,6 +20,8 @@ public interface FavoriteRepository extends JpaRepository<Favorite, UUID> {
 
     long countByTargetTypeAndTargetId(TargetType targetType, UUID targetId);
 
+    long countByUserIdAndTargetType(UUID userId, TargetType targetType);
+
     void deleteByUserIdAndTargetTypeAndTargetId(UUID userId, TargetType targetType, UUID targetId);
 
     void deleteByTargetTypeAndTargetId(TargetType targetType, UUID targetId);

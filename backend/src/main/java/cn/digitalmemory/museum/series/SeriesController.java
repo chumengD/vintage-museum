@@ -15,8 +15,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/series")
 public class SeriesController {
     private final SeriesService series;
-    private final SeriesIcons icons;
-    public SeriesController(SeriesService series, SeriesIcons icons) { this.series = series; this.icons = icons; }
+    public SeriesController(SeriesService series) { this.series = series; }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<SeriesResponse> create(@RequestPart("metadata") SeriesService.CreateRequest request,
@@ -40,9 +39,17 @@ public class SeriesController {
                 .body(new SeriesResponse(series.detail(id, user == null ? null : user.id())));
     }
     @GetMapping(value = "/{id}/icon", produces = MediaType.IMAGE_PNG_VALUE)
-    public ResponseEntity<byte[]> icon(@PathVariable UUID id) throws IOException {
+    public ResponseEntity<byte[]> icon(@PathVariable UUID id,
+            @AuthenticationPrincipal RegistrationService.UserView user) throws IOException {
         return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG)
-                .header("X-Content-Type-Options", "nosniff").body(icons.read(series.find(id).getIconStorageKey()));
+                .header("X-Content-Type-Options", "nosniff")
+                .body(series.readIcon(id, user == null ? null : user.id()));
+    }
+    @PostMapping("/{id}/publish")
+    public ResponseEntity<SeriesResponse> publish(@PathVariable UUID id,
+            @AuthenticationPrincipal RegistrationService.UserView user) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new SeriesResponse(series.publish(id, user.id())));
     }
     @PatchMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<UpdateResponse> update(@PathVariable UUID id, @RequestBody Map<String, Object> body,

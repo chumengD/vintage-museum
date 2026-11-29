@@ -41,6 +41,12 @@ public class VersionController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new UpdateResponse(result.version(), result.revision()));
     }
+    @PostMapping("/api/versions/{id}/publish")
+    public ResponseEntity<VersionResponse> publish(@PathVariable UUID id,
+            @AuthenticationPrincipal RegistrationService.UserView user) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new VersionResponse(versions.publish(id, user.id())));
+    }
     @DeleteMapping("/api/versions/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id,
             @AuthenticationPrincipal RegistrationService.UserView user) {

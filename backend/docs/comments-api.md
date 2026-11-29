@@ -101,7 +101,7 @@ V7 迁移新增 `version_comments`：
 - `content`：必填，去首尾空白后 1～1000 个 UTF-16 字符；空白内容 400。纯文本，不支持 Markdown/HTML，前端按文本渲染（保留换行）。
 - `parentId`：可选。省略或 `null` 表示顶层评论；填写时必须是**同一版本**的顶层评论 ID，否则 400 `COMMENT_PARENT_INVALID`。指向回复、指向其他版本、指向已删除评论都返回该错误。
 - 不接受其他字段；作者取自登录用户，不能由客户端指定。
-- 版本不存在：404 `VERSION_NOT_FOUND`（V9 前无草稿概念，当前所有版本公开）。
+- 版本不存在或为他人草稿：404 `VERSION_NOT_FOUND`。
 
 成功返回 `201`，`Location: /api/comments/{id}`，响应：
 
@@ -134,7 +134,7 @@ V7 迁移新增 `version_comments`：
 
 ## 权限与可见性
 
-- 浏览公开，不要求登录。V9 前无草稿概念，所有版本评论区公开；V9 落地后草稿版本的评论区对非属主不可见（404）。
+- 浏览公开，不要求登录；草稿版本的评论区仅属主可见，他人 404。
 - 发表与删除要求登录；删除仅作者本人，管理员能力不在本次范围。
 - 评论内容公开可见，作者信息只暴露 `id`、`displayName`、`avatarUrl`，不暴露邮箱。
 
@@ -154,7 +154,7 @@ V7 迁移新增 `version_comments`：
 
 - P1 已实现 V7 与 4 个接口；写请求由 P0 的 `ApiRequestPolicy` 统一覆盖，不再需要维护 `BusinessRequestPaths` 或逐条改 CORS/CSRF。
 - 版本详情响应已增加 `commentCount`（含回复）；列表接口不返回评论，避免 N+1。
-- 作者信息当前回退为 `displayName = username`、`avatarUrl = null`；V10 资料模块落地后再补真实资料。
+- 作者信息：`displayName` 优先资料显示名、为空回退 `username`；`avatarUrl` 有头像时为 `/api/users/{id}/avatar`，否则为 `null`（V10 起）。
 - 发表/删除评论会更新版本的 `updatedAt`；删除顶层评论级联删除其全部回复。
 - 并发删除的 `CONCURRENT_MODIFICATION` 尚未单独实现，当前并发删除按“已删除”返回 404。
 

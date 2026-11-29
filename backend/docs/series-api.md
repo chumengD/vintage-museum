@@ -22,17 +22,20 @@ metadata 示例：
 }
 ```
 
-名称去首尾空白后 1～100 个 UTF-16 字符，简介同样处理且为 1～1000 个字符。名称按 Locale.ROOT 转小写后唯一，QQ 与 qq 冲突；不合并中间空白。JSON 拒绝未知字段及错误类型。
+名称去首尾空白后 1～100 个 UTF-16 字符，简介同样处理且为 1～1000 个字符。已发布系列名称按 Locale.ROOT 转小写后唯一（影子列 `published_normalized_name`），QQ 与 qq 冲突；草稿不参与唯一性校验。JSON 拒绝未知字段及错误类型。
 
-设计文档新增的可选字段（尚未实现）：
+已实现的可选字段：
 
-- `status`：`DRAFT` 或 `PUBLISHED`，省略为 `PUBLISHED`。草稿仅创建者可见，发布前允许字段不完整，详见 [草稿接口](drafts-api.md)。
+- `status`：`DRAFT` 或 `PUBLISHED`，省略为 `PUBLISHED`。草稿仅属主可见，`description`、`category`、`platforms` 可缺省，`platforms` 可为空数组；发布时再补齐。详见 [草稿接口](drafts-api.md)。
+
+仍属设计、尚未实现：
+
 - `tags`：字符串数组，最多 10 个，单个 1～20 字符；整体替换语义，详见 [标签与来源接口](tags-source-icon-api.md)。
 - `sourceUrl`：软件官网或资料来源链接，`http://`/`https://` 开头，≤500 字符。
 
 分类代码：INSTANT_MESSAGING（即时通讯）、BROWSER（浏览器）、MEDIA（影音娱乐）、OTHER（其他）。
 
-平台代码：WINDOWS、ANDROID、IOS、MACOS、LINUX、OTHER。至少选一个，不允许重复。
+平台代码：WINDOWS、ANDROID、IOS、MACOS、LINUX、OTHER。已发布系列至少选一个，不允许重复。
 
 图标仅支持真实 PNG/JPEG，原文件不超过 2 MiB，宽高均不超过 2048 像素。服务器重新编码为 PNG，以随机名称存储，不采用上传文件名。全局请求体总大小限制为 6 MiB，图标文件仍单独限制 2 MiB。图标与资料一次提交，数据库保存失败时清理本次图标。
 
@@ -83,8 +86,8 @@ const response = await fetch('/api/series', {
 
 设计文档新增（尚未实现）：
 
-- 列表筛选：`q`（名称/简介子串，≤100 字符）、`category`、`platform`、`tag`，排序 `sort=UPDATED|CREATED|NAME|VERSION_COUNT`，详见 [搜索与统计接口](search-stats-api.md)。
-- 响应追加 `status`、`tags`、`sourceUrl`、`versionCount`（只统计已发布版本）、`favoriteCount`、`favoritedByMe`（匿名恒为 `false`）。
+- 列表筛选：`q`（名称/简介子串，≤100 字符）、`category`、`platform`、`tag`，排序 `sort=UPDATED|CREATED|NAME|VERSION_COUNT`，详见 [搜索与统计接口](search-stats-api.md)（筛选与排序仍属设计）。
+- 响应追加 `status`、`publishedAt`、`versionCount`（只统计已发布版本）、`favoriteCount`、`favoritedByMe`（匿名恒为 `false`）；`tags`/`sourceUrl` 仍属设计。
 - 草稿系列对非创建者返回 404 `SERIES_NOT_FOUND`，不出现在列表、搜索与统计中。
 
 

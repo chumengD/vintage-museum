@@ -21,6 +21,7 @@ public class VersionScreenshot {
         this.width = stored.width(); this.height = stored.height(); this.caption = caption;
         this.createdBy = userId; this.createdAt = Instant.now();
     }
+    public UUID getVersionId() { return versionId; }
     public String getStorageKey() { return storageKey; }
     public View view() { return new View(id, versionId, "/api/screenshots/" + id + "/image", caption, width, height, createdBy, createdAt); }
     public record View(UUID id, UUID versionId, String imageUrl, String caption, int width, int height, UUID createdBy, Instant createdAt) {}

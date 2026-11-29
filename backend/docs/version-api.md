@@ -17,26 +17,35 @@
 }
 ```
 
-- versionNumber：必填文本，去首尾空白后 1～100 个 UTF-16 字符，保留大小写和中间空白。不当作数字处理。
-- platform：必填，一个版本对应一个平台，必须属于创建系列时选择的平台。代码沿用 WINDOWS、ANDROID、IOS、MACOS、LINUX、OTHER。
+- versionNumber：已发布版本必填文本，去首尾空白后 1～100 个 UTF-16 字符，保留大小写和中间空白；草稿可省略。不当作数字处理。
+- platform：必填，一个版本对应一个平台。父系列已选择平台时必须属于其平台；草稿系列尚未选择平台时允许任意合法平台代码，发布时再收紧。代码沿用 WINDOWS、ANDROID、IOS、MACOS、LINUX、OTHER。
 - releaseDate：可选，省略或 null 表示未知；填写时必须为 YYYY-MM-DD 格式的真实日期（年份 0001～9999）。不接受空字符串、年份范围或时间戳。这是软件的发布日期，与记录创建时间不同。
 - description：可选纯文本，去首尾空白，最多 5000 个 UTF-16 字符，空白按 null 保存。前端按普通文本显示。
 - 不接收额外字段及错误类型；createdBy 自动取自认证用户。
-- 同一系列、同一平台下，版本号去首尾空白并按 Locale.ROOT 转小写后唯一；并发重复创建也只有一个成功。不同平台或不同系列可使用相同版本号。
+- 同一系列、同一平台下，已发布版本的版本号去首尾空白并按 Locale.ROOT 转小写后唯一（影子列 `published_normalized_number`）；草稿不参与唯一性校验。不同平台或不同系列可使用相同版本号。
 
-### 设计文档新增字段（尚未实现）
+### 已实现字段（V9 + V12 最小子集）
 
 | 字段 | 说明 |
 | --- | --- |
 | `numberStatus` | `EXACT`/`RANGE`/`UNKNOWN`，配合 `versionNumber` 或 `numberText` |
+| `numberText` | 版本号范围或补充文本，≤100 |
 | `dateStatus` | `EXACT`/`RANGE`/`UNKNOWN`，配合 `releaseDate` 或 `releaseDateText` |
-| `platformText` | 平台补充说明，如「Windows，具体版本暂缺」；`platform` 仍必填 |
+| `releaseDateText` | 日期范围或补充文本，≤100 |
+| `iconChoice` | `INHERIT`/`UPLOAD`/`NONE`；`UPLOAD` 暂未开放 |
+| `screenshotsOmitted` | 明确暂缺截图时为 true |
+| `status` / `publishedAt` | `DRAFT`/`PUBLISHED`；草稿仅属主可见，首次发布写 `publishedAt` |
+
+### 仍属设计、尚未实现
+
+| 字段 | 说明 |
+| --- | --- |
+| `platformText` | 平台补充说明，如「Windows，具体版本暂缺」 |
 | `body` | 正文 Markdown，≤20000 字符，服务端不渲染 |
 | `sourceUrl` / `sourceNote` | 资料来源链接（≤500）与来源说明（≤200） |
 | `tags` | ≤10 个标签，整体替换 |
-| `iconChoice` | `INHERIT`/`UPLOAD`/`NONE`，响应中体现为 `iconUrl` + `iconSource` |
-| `status` / `publishedAt` | `DRAFT`/`PUBLISHED`；草稿仅创建者可见 |
-| `commentCount` / `favoriteCount` / `contributorCount` | 详情响应追加的只读计数 |
+| `iconUrl` / `iconSource` / 版本图标上传 | 依据 `iconChoice` 推导与自定义图标 |
+| `contributorCount` | 详情响应追加的贡献者计数 |
 
 
 成功返回 201，Location 为 `/api/versions/{id}`，响应：
@@ -63,13 +72,13 @@
 
 `GET /api/series/{seriesId}/versions?page=0&size=20&platform=WINDOWS`
 
-公开分页查询，platform 可省略。page 从 0 开始，size 为 1～100。响应 `{items: [版本对象], page, size, totalElements, totalPages}`。空系列返回空列表；不存在的系列返回 404。按记录创建时间倒序、UUID 次级倒序展示，不代表历史版本链，也不按版本号字符串排序。
+公开分页查询，只返回 `PUBLISHED` 版本，platform 可省略。page 从 0 开始，size 为 1～100。响应 `{items: [版本对象], page, size, totalElements, totalPages}`。空系列返回空列表；不存在的系列返回 404。按记录创建时间倒序、UUID 次级倒序展示，不代表历史版本链，也不按版本号字符串排序。
 
 `GET /api/versions/{versionId}`
 
-公开详情，响应 `{version: 版本对象, series: {id, name, iconUrl}}`。iconUrl 沿用所属系列图标，未设置时为 null，前端显示默认占位图。浏览不会因为失效 Cookie 被阻止。
+公开详情，响应 `{version: 版本对象, series: {id, name, iconUrl}}`，含 `commentCount`、`favoriteCount`；草稿仅属主可见（他人 404）。iconUrl 沿用所属系列图标，未设置时为 null，前端显示默认占位图。浏览不会因为失效 Cookie 被阻止。
 
-设计文档新增（尚未实现）：详情响应追加 `iconUrl`/`iconSource`（`VERSION`→`SERIES`→`NONE` 回退）、`commentCount`、`favoriteCount`、`contributorCount`、`tags`、`sourceUrl`、`sourceNote`；列表增加 `q` 与 `status` 之外的筛选按需扩展。草稿版本对非创建者返回 404 `VERSION_NOT_FOUND`，不进入列表、搜索与统计。
+仍属设计：详情追加 `iconUrl`/`iconSource`（`VERSION`→`SERIES`→`NONE` 回退）、`contributorCount`、`tags`、`sourceUrl`、`sourceNote`；列表增加 `q` 等筛选。
 
 ## 错误与运行
 

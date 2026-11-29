@@ -29,4 +29,15 @@ public interface RevisionRepository extends JpaRepository<ContentRevision, UUID>
                                        @Param("targetId") UUID targetId);
 
     void deleteByTargetTypeAndTargetId(RevisionTargetType targetType, UUID targetId);
+
+    long countByEditorId(UUID editorId);
+
+    @Query("""
+            select r.targetId, max(r.createdAt)
+            from ContentRevision r
+            where r.editorId = :editorId and r.targetType = :targetType
+            group by r.targetId
+            """)
+    List<Object[]> findEditorTargetActions(@Param("editorId") UUID editorId,
+                                           @Param("targetType") RevisionTargetType targetType);
 }

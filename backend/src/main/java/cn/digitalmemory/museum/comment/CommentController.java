@@ -27,8 +27,9 @@ public class CommentController {
     public CommentService.CommentList list(@PathVariable UUID versionId,
             @RequestParam(defaultValue = "OLDEST") String sort,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return comments.listTopLevel(versionId, sort, page, size);
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal RegistrationService.UserView user) {
+        return comments.listTopLevel(versionId, sort, page, size, user == null ? null : user.id());
     }
 
     @PostMapping(value = "/api/versions/{versionId}/comments", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -44,8 +45,9 @@ public class CommentController {
     @GetMapping("/api/comments/{commentId}/replies")
     public CommentService.CommentList replies(@PathVariable UUID commentId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return comments.listReplies(commentId, page, size);
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal RegistrationService.UserView user) {
+        return comments.listReplies(commentId, page, size, user == null ? null : user.id());
     }
 
     @DeleteMapping("/api/comments/{commentId}")

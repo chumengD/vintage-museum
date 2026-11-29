@@ -1,8 +1,8 @@
-# 编辑、删除与修改历史接口（V8-A）
+# 编辑、删除与修改历史接口（V8-A + V9）
 
 原型把「多人共同维护」作为核心卖点：内容详情页有「编辑本版本」「查看修改历史」「贡献者：用户 A、用户 B、用户 C　查看全部」。
 
-V8-A 是编辑能力的最小闭环：**不做草稿、不做发布状态，所有系列和版本都视为公开内容。任何登录用户都可以编辑，删除只允许创建者，每次编辑留下修订记录。** 标签、资料来源、正文、三态版本号/日期、版本图标等字段属于后续 V9/V11/V12，本期不接收。
+V8-A 是编辑能力的最小闭环：任何登录用户都可以编辑已发布对象，删除只允许创建者，每次编辑留下修订记录。V9 引入草稿与发布后：**草稿只有属主可编辑/删除，他人访问返回 404；已发布对象保持 V8-A 规则。** 标签、资料来源、正文、版本图标等字段仍属后续 V11/V12。
 
 相关文档：[总览与约定](api-overview.md)、[系列接口](series-api.md)、[版本接口](version-api.md)、[评论接口](comments-api.md)、[收藏接口](favorites-api.md)。
 
@@ -259,7 +259,7 @@ V8-A 的 `software_series` / `software_versions` 没有 `status`、`tags`、`sou
 | 401 | `AUTH_REQUIRED` / `TOKEN_INVALID` / `TOKEN_EXPIRED` / `AUTH_INVALID` | 未登录或凭据失效 |
 | 403 | `REQUEST_FORBIDDEN` | 写请求缺少 Origin 或 `X-App-Request` |
 | 403 | `NOT_RESOURCE_OWNER` | 非创建者删除对象 |
-| 404 | `SERIES_NOT_FOUND` / `VERSION_NOT_FOUND` / `REVISION_NOT_FOUND` | 对象不存在或已删除 |
+| 404 | `SERIES_NOT_FOUND` / `VERSION_NOT_FOUND` / `REVISION_NOT_FOUND` | 对象不存在、已删除，或是他人草稿 |
 | 409 | `SERIES_ALREADY_EXISTS` / `VERSION_ALREADY_EXISTS` | 改名或改版本号后冲突 |
 | 409 | `SERIES_NOT_EMPTY` | 系列仍有版本时删除 |
 | 409 | `CONCURRENT_MODIFICATION` | `expectedUpdatedAt` 不匹配 |
@@ -269,7 +269,7 @@ V8-A 的 `software_series` / `software_versions` 没有 `status`、`tags`、`sou
 - 新增 `PATCH`、`DELETE` 与只读修订/贡献者路径。P0 已统一 `ApiRequestPolicy`：所有 `/api` 非 GET/HEAD 请求要求 Origin 与 `X-App-Request`，CORS 放行全部方法，CSRF 仅豁免 `/api` 写请求，JWT 对所有 `/api` 尝试可选认证。编辑接口无需再改安全配置。
 - 对象更新与修订写入在同一事务；`changes.field` 使用驼峰字段名，前端按字段名映射中文标签（`versionNumber` → 「版本号」等）。
 - 版本删除涉及截图磁盘文件与多表级联：事务内删记录，提交后删文件。
-- 当前没有 `status`，所有读路径不过滤发布状态；V9 引入草稿后需要给这些读路径补 `PUBLISHED` 过滤。
+- 修改/删除已发布对象沿用 V8-A；草稿仅属主可见可改，他人 404。所有公开读路径只返回 `PUBLISHED`，草稿在详情、列表、修订、贡献者、评论、截图中对非属主隐藏。
 
 ## 前端联调示例
 
@@ -298,8 +298,7 @@ const history = await fetch(`/api/versions/${versionId}/revisions?page=0&size=20
 
 ## 本次不包含
 
-- 草稿与发布状态（V9）。
-- 标签、资料来源、正文、三态版本号/日期、版本图标（V11/V12）。
+- 标签、资料来源、正文、版本图标（V11/V12）。
 - 修订回滚/撤销、字段级 diff 高亮。
 - 编辑审批、半保护页面、锁定。
 - 编辑冲突三方合并。

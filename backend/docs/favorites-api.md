@@ -2,7 +2,7 @@
 
 收藏让登录用户把感兴趣的系列或版本收进「我的收藏」。原型中首页卡片有「收藏」按钮，系列详情、内容详情页各有单个收藏按钮，个人主页的「收藏」页按「系列收藏 / 内容收藏」两个 tab 展示。
 
-收藏对象只有两类：`SERIES`（系列）与 `VERSION`（版本，即原型中的「内容」）。设计上只收藏已发布对象；V9 草稿/发布落地前，现有对象均视为已发布，收藏接口暂不校验 `status`。取消收藏与收藏都是幂等操作，重复点击不会报错。
+收藏对象只有两类：`SERIES`（系列）与 `VERSION`（版本，即原型中的「内容」）。只能收藏已发布对象：草稿或他人草稿返回 404，取消收藏仍幂等。取消收藏与收藏都是幂等操作，重复点击不会报错。
 
 相关文档：[总览与约定](api-overview.md)、[系列接口](series-api.md)、[版本接口](version-api.md)、[草稿接口](drafts-api.md)。
 
@@ -105,7 +105,7 @@ await fetch(`/api/series/${seriesId}/favorite`, {
 ## 权限与可见性
 
 - 收藏、取消收藏要求登录；GET 我的收藏只返回当前登录用户自己的记录。
-- 设计上只能收藏 `PUBLISHED` 对象；V9 落地前所有对象视为已发布，收藏接口暂不校验 `status`，草稿概念尚不存在。
+- 只能收藏 `PUBLISHED` 对象；草稿或他人草稿返回 404，不泄露存在性。
 - 收藏数对所有访客可见（卡片与详情页展示），但收藏人列表不公开。
 - 删除系列/版本时，相关 `favorites` 记录在同一事务内删除；收藏页不显示已删除对象。
 
@@ -124,8 +124,7 @@ await fetch(`/api/series/${seriesId}/favorite`, {
 - P1 已实现 V6 与 5 个接口；写请求由 P0 的 `ApiRequestPolicy` 统一覆盖，不再需要逐条改 `SecurityConfig` 或 `BusinessRequestPaths`。
 - 系列列表/详情、版本列表/详情的响应已追加 `favoriteCount`、`favoritedByMe`；版本另加 `commentCount`。`favoritedByMe` 按当前登录用户计算，匿名恒为 `false`。
 - 带用户上下文的 GET 响应已加 `Cache-Control: no-store` 与 `Vary: Cookie`，避免共享缓存泄露个性化字段。
-- V9 草稿/发布落地后，需在收藏前补 `PUBLISHED` 校验；当前所有对象视为已发布。
-- 删除系列/版本时的收藏清理尚未实现（删除接口属于后续编辑模块），届时在同一事务补 `deleteByTarget`。
+- 收藏前校验 `PUBLISHED`（V9 已落地）；删除系列/版本时在同一事务清理收藏。
 
 ## 前端联调示例
 

@@ -44,13 +44,17 @@ X-App-Request: museum-web
   "user": {
     "id": "6d680949-6726-4885-82cd-4bbf18abfb5e",
     "username": "museum_login_01",
-    "email": "museum@example.com"
+    "email": "museum@example.com",
+    "displayName": "老周",
+    "bio": "记录和分享软件资料。",
+    "avatarUrl": null,
+    "createdAt": "2026-09-01T08:00:00Z"
   },
   "expiresAt": "2026-10-28T02:00:00Z"
 }
 ```
 
-expiresAt 是 UTC 时间示例，实际为签发时间加 30 分钟。email 可能为 null，也不表示已验证。
+expiresAt 是 UTC 时间示例，实际为签发时间加 30 分钟。email 可能为 null，也不表示已验证。displayName、bio、avatarUrl 可能为 null：显示名前端口径为「空则回退 username」，头像为空显示占位图。
 响应包含 Cache-Control: no-store，通过 Set-Cookie 写入 JWT；响应体不包含 JWT。
 
 Cookie 名称为 museum_access_token：HttpOnly、SameSite=Lax、Path=/api、Max-Age=1800、不设置 Domain。
@@ -64,7 +68,7 @@ Cookie 名称为 museum_access_token：HttpOnly、SameSite=Lax、Path=/api、Max
 
 无请求体。只从 Cookie 中提取 JWT，不接受 Authorization Bearer、查询参数或请求体中的 token。
 签名及 claims 校验通过后，按 sub 中的 UUID 查询用户，确认存在且处于 ACTIVE 状态。
-返回 200，响应体包含 user（id、username、email）。资料来自当前数据库，不把 email 或 username 固定在 JWT 中。
+返回 200，响应体包含 user（id、username、email、displayName、bio、avatarUrl、createdAt）。资料来自当前数据库，不把 email、username 或资料字段固定在 JWT 中；displayName/bio 为空白时返回 null，avatarUrl 无头像时为 null。email 仅本人可见。
 响应包含 Cache-Control: no-store，不重新写入 Cookie，不延长 JWT 有效期。
 
 浏览器地址栏访问此 GET 接口时，已登录且 Cookie 有效返回用户资料，未登录返回 401。

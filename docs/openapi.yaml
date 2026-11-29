@@ -123,7 +123,14 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/LoginResponse'}
               example:
-                user: {id: 0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11, username: museum_fan, email: museum@example.com}
+                user:
+                  id: 0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11
+                  username: museum_fan
+                  email: museum@example.com
+                  displayName: 老周
+                  bio: 记录和分享软件资料。
+                  avatarUrl: null
+                  createdAt: '2026-09-01T08:00:00Z'
                 expiresAt: '2026-10-30T08:30:00Z'
         '400': {$ref: '#/components/responses/ValidationError'}
         '401':
@@ -140,12 +147,12 @@ paths:
       tags: [认证]
       operationId: getCurrentUser
       summary: 当前登录用户
-      description: 校验 Cookie 中 JWT 的签名、iss/aud/typ、有效期与用户状态；设计文档另加 `token_version` 比对（改密后旧令牌返回 401 `TOKEN_REVOKED`）。
+      description: 校验 Cookie 中 JWT 的签名、iss/aud/typ、有效期与用户状态；返回 id、username、email、displayName、bio、avatarUrl、createdAt，email 仅本人可见。
       x-implementation-status: implemented
       security: [{cookieAuth: []}]
       responses:
         '200':
-          description: 当前用户；设计文档要求追加 displayName、bio、emailVerified、avatarUrl
+          description: 当前用户；displayName/bio 为空白时为 null，avatarUrl 无头像时为 null
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AuthUserResponse'}
@@ -156,8 +163,8 @@ paths:
                   email: museum@example.com
                   displayName: 老周
                   bio: 记录和分享软件资料。
-                  emailVerified: false
                   avatarUrl: null
+                  createdAt: '2026-09-01T08:00:00Z'
         '401': {$ref: '#/components/responses/Unauthorized'}
 
   /api/auth/logout:
@@ -301,8 +308,8 @@ paths:
       tags: [个人资料]
       operationId: updateMyProfile
       summary: 修改本人资料
-      description: 设计。只改传入字段；`displayName` 空串/null 表示清除并回退 `username`，`bio` 最多 200 字符。用户名、邮箱、密码不在此接口修改。
-      x-implementation-status: design
+      description: 已实现（V10）。只改传入字段；`displayName` 空串/null 表示清除并回退 `username`，`bio` 最多 200 字符、保留换行；`{}` 合法但无改动。用户名、邮箱、密码不在此接口修改。未知字段或类型错误返回 400。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/OriginHeader'
@@ -337,8 +344,8 @@ paths:
       tags: [个人资料]
       operationId: uploadMyAvatar
       summary: 上传头像
-      description: 设计。multipart 字段名 `image`；真实 PNG/JPEG，原文件 ≤2 MiB，宽高 ≤2048、总像素 ≤400 万，服务端重编码为 PNG，随机文件名，替换时删除旧文件。返回 200 而非 201。
-      x-implementation-status: design
+      description: 已实现（V10）。multipart 字段名 `image`；真实 PNG/JPEG，原文件 ≤2 MiB，宽高 ≤2048、总像素 ≤400 万，服务端重编码为 PNG，随机文件名，替换时删除旧文件。返回 200 而非 201。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/OriginHeader'
@@ -366,8 +373,8 @@ paths:
       tags: [个人资料]
       operationId: deleteMyAvatar
       summary: 删除头像
-      description: 设计。幂等：本来没有头像也返回 204。
-      x-implementation-status: design
+      description: 已实现（V10）。幂等：本来没有头像也返回 204。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/OriginHeader'
@@ -462,8 +469,8 @@ paths:
       tags: [草稿]
       operationId: listMyDrafts
       summary: 草稿箱
-      description: 设计。只返回本人草稿，按 `updatedAt` 倒序；`missingFields` 由服务端计算发布还缺哪些项。
-      x-implementation-status: design
+      description: 已实现（V9）。只返回本人草稿，按 `updatedAt` 倒序；`missingFields` 由服务端按发布五项计算。草稿仅本人可见，不进入公开列表/搜索/统计/收藏。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - name: target
@@ -499,8 +506,8 @@ paths:
       tags: [个人资料]
       operationId: listMyContributions
       summary: 我的发布与创建的系列
-      description: 设计。本人视角，包含自己的草稿（草稿项带 draft 标记）；结构与公开贡献列表一致。
-      x-implementation-status: design
+      description: 已实现（V10）。本人视角；V9 草稿落地前不含草稿，`draft` 恒为 `false`。结构与公开贡献列表一致。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - name: type
@@ -523,8 +530,8 @@ paths:
       tags: [个人资料]
       operationId: getPublicProfile
       summary: 公开档案
-      description: 设计。公开显示名、简介、头像与统计；绝不返回邮箱。`displayName` 为空时回退 `username`。
-      x-implementation-status: design
+      description: 已实现（V10）。公开显示名、简介、头像与统计；绝不返回邮箱。`displayName` 为空时前端回退 `username`。
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/UserIdPath'
       responses:
@@ -559,8 +566,8 @@ paths:
       tags: [个人资料]
       operationId: getUserAvatar
       summary: 用户头像
-      description: 设计。公开；未设置头像或用户不存在返回 404 `AVATAR_NOT_FOUND`，前端显示占位图。
-      x-implementation-status: design
+      description: '已实现（V10）。公开；未设置头像、用户不存在或已禁用返回 404 `AVATAR_NOT_FOUND`，前端显示占位图。固定 URL，响应带 `Cache-Control: no-store` 与 `X-Content-Type-Options: nosniff`。'
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/UserIdPath'
       responses:
@@ -578,8 +585,8 @@ paths:
       tags: [个人资料]
       operationId: listUserContributions
       summary: 公开贡献列表
-      description: 设计。按该用户最近一次动作时间倒序；草稿贡献不出现；`role` 为 `CREATOR` 或 `EDITOR`。
-      x-implementation-status: design
+      description: 已实现（V10）。按该用户最近一次动作时间倒序；草稿贡献不出现（V9 前也没有草稿）；`role` 为 `CREATOR` 或 `EDITOR`。`type=COMMENT` 时返回紧凑评论摘要。
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/UserIdPath'
         - name: type
@@ -597,9 +604,10 @@ paths:
               example:
                 items:
                   - type: VERSION
-                    version: {id: 5c1d7e9a-3f2b-4a6c-9d8e-1b0a2c3d4e5f, versionNumber: 9.9, platform: WINDOWS, status: PUBLISHED, updatedAt: '2026-10-27T08:00:00Z'}
-                    series: {id: 7d2f9a4c-1b3e-4c5a-8d6f-0e9b2a1c3d4e, name: QQ}
+                    version: {id: 5c1d7e9a-3f2b-4a6c-9d8e-1b0a2c3d4e5f, seriesId: 7d2f9a4c-1b3e-4c5a-8d6f-0e9b2a1c3d4e, versionNumber: 9.9, platform: WINDOWS, status: PUBLISHED, updatedAt: '2026-10-27T08:00:00Z'}
+                    series: {id: 7d2f9a4c-1b3e-4c5a-8d6f-0e9b2a1c3d4e, name: QQ, category: INSTANT_MESSAGING, iconUrl: null}
                     role: CREATOR
+                    draft: false
                     lastActionAt: '2026-10-27T08:00:00Z'
                 page: 0
                 size: 20
@@ -614,7 +622,9 @@ paths:
       operationId: createSeries
       summary: 创建系列
       description: |
-        multipart：`metadata` 为 JSON part（必填），`icon` 为可选图片 part。名称小写后唯一；`platforms` 至少一项、最多 6 项且不重复。
+        multipart：`metadata` 为 JSON part（必填），`icon` 为可选图片 part。
+        `status` 省略或 `PUBLISHED` 时按已发布规则校验：名称小写后唯一，`platforms` 至少一项、最多 6 项且不重复；
+        `status=DRAFT` 时仅 `name` 必填，简介/分类/平台可缺省，草稿之间不查重。
         图标真实 PNG/JPEG ≤2 MiB、≤2048px，重编码为 PNG 随机命名。创建时写入 `revisionNo=1`、`note=创建`。
       x-implementation-status: implemented
       security: [{cookieAuth: []}]
@@ -672,7 +682,7 @@ paths:
       operationId: listSeries
       summary: 系列列表
       description: |
-        公开分页，按创建时间倒序；每项返回 `versionCount`、`favoriteCount`、`favoritedByMe`。
+        公开分页，只返回 `PUBLISHED` 系列，按创建时间倒序；每项返回已发布 `versionCount`、`favoriteCount`、`favoritedByMe`。
         筛选 `q`、`category`、`platform`、`tag` 与排序 `sort` 属于后续搜索版本，当前未实现。
       x-implementation-status: implemented
       security: [{}, {cookieAuth: []}]
@@ -729,7 +739,7 @@ paths:
       tags: [系列]
       operationId: getSeries
       summary: 系列详情
-      description: 公开；返回系列详情与 versionCount、favoriteCount、favoritedByMe。
+      description: 公开返回已发布系列；草稿仅属主可见（他人 404），响应含 status/publishedAt。
       x-implementation-status: implemented
       security: [{}, {cookieAuth: []}]
       parameters:
@@ -750,7 +760,8 @@ paths:
       operationId: updateSeries
       summary: 编辑系列
       description: |
-        已实现。任何登录用户可编辑；部分更新，只传需改字段，写入一条修订记录。
+        已实现。草稿仅属主可编辑，可清空简介/分类/平台；已发布任何登录用户可编辑，简介/分类/平台不可清空。
+        部分更新，只传需改字段，写入一条修订记录；名称唯一性只对已发布对象校验。
         传 `expectedUpdatedAt` 且与当前不一致时返回 409 `CONCURRENT_MODIFICATION`，不写入。
         删去已被版本使用的平台返回 400；tags、sourceUrl 等后续版本字段会作为未知字段返回 400。
       x-implementation-status: implemented
@@ -798,7 +809,7 @@ paths:
       tags: [系列]
       operationId: deleteSeries
       summary: 删除系列
-      description: 已实现。仅创建者可删（他人 403 `NOT_RESOURCE_OWNER`）；系列下仍有版本返回 409 `SERIES_NOT_EMPTY`。级联删除图标文件、收藏、修订记录（本期无标签关联）。
+      description: 已实现。仅创建者可删（他人 403 `NOT_RESOURCE_OWNER`）；已发布系列下仍有版本返回 409 `SERIES_NOT_EMPTY`；草稿系列会连同其下草稿版本、截图、评论、收藏、修订一并删除。删除同时清理图标文件。
       x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
@@ -825,8 +836,8 @@ paths:
       tags: [草稿]
       operationId: publishSeries
       summary: 发布系列草稿
-      description: 设计。仅草稿属主可发布；五项必填（名称、简介、分类、平台、名称不冲突）不满足返回 400 `DRAFT_INCOMPLETE` 并逐项列出；已发布再调用返回 409 `ALREADY_PUBLISHED`。发布不可逆。
-      x-implementation-status: design
+      description: 已实现（V9）。仅草稿属主可发布（他人 404）；五项必填（名称、简介、分类、平台、名称不冲突）不满足返回 400 `DRAFT_INCOMPLETE` 并逐项列出；已发布再调用返回 409 `ALREADY_PUBLISHED`。发布不可逆，首次写入 `publishedAt` 并记录 `note=发布`。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/SeriesIdPath'
@@ -1133,10 +1144,11 @@ paths:
       operationId: publishVersion
       summary: 发布版本草稿
       description: |
-        设计。五项必须显式设置：版本号（EXACT 有值 / RANGE 有文本 / UNKNOWN）、版本时间（同三态）、平台（属于系列）、
+        已实现（V9）。五项必须显式设置：版本号（EXACT 有值 / RANGE 有文本 / UNKNOWN）、版本时间（同三态）、平台（属于系列）、
         图标（INHERIT / NONE / UPLOAD 且已上传）、截图（至少一张或 `screenshotsOmitted=true`）。缺项返回 400 `DRAFT_INCOMPLETE`；
-        重名 409 `VERSION_ALREADY_EXISTS`；已发布 409 `ALREADY_PUBLISHED`。发布写入 `published_at` 与一条 note=发布 的修订。
-      x-implementation-status: design
+        父系列未发布 409 `SERIES_NOT_PUBLISHED`；重名 409 `VERSION_ALREADY_EXISTS`；已发布 409 `ALREADY_PUBLISHED`。
+        仅草稿属主可发布（他人 404）。发布写入 `published_at` 与一条 note=发布 的修订。
+      x-implementation-status: implemented
       security: [{cookieAuth: []}]
       parameters:
         - $ref: '#/components/parameters/VersionIdPath'
@@ -1952,7 +1964,6 @@ components:
         email: {type: [string, 'null'], format: email, description: 仅本人接口返回}
         displayName: {type: [string, 'null']}
         bio: {type: [string, 'null']}
-        emailVerified: {type: boolean, description: 设计文档新增}
         avatarUrl: {type: [string, 'null']}
         createdAt: {type: string, format: date-time}
 
@@ -1997,7 +2008,7 @@ components:
           items: {type: string, enum: [WINDOWS, ANDROID, IOS, MACOS, LINUX, OTHER]}
           maxItems: 6
           description: 发布时非空且不重复；草稿可为空数组
-        status: {type: string, enum: [DRAFT, PUBLISHED], default: PUBLISHED, description: 设计文档新增}
+        status: {type: string, enum: [DRAFT, PUBLISHED], default: PUBLISHED, description: 已实现（V9）；省略即 PUBLISHED}
         tags:
           type: array
           items: {type: string, minLength: 1, maxLength: 20}
@@ -2007,20 +2018,22 @@ components:
 
     Series:
       type: object
-      required: [id, name, description, category, platforms, createdBy, createdAt, updatedAt]
+      required: [id, name, platforms, createdBy, createdAt, updatedAt]
       properties:
         id: {type: string, format: uuid}
         name: {type: string, maxLength: 100}
-        description: {type: string, maxLength: 1000}
-        category: {type: string, enum: [INSTANT_MESSAGING, BROWSER, MEDIA, OTHER]}
+        description: {type: [string, 'null'], maxLength: 1000, description: 草稿可为 null}
+        category: {type: [string, 'null'], enum: [INSTANT_MESSAGING, BROWSER, MEDIA, OTHER, null], description: 草稿可为 null}
         platforms:
           type: array
           maxItems: 6
           items: {type: string, enum: [WINDOWS, ANDROID, IOS, MACOS, LINUX, OTHER]}
         iconUrl: {type: [string, 'null'], description: 无图标为 null}
-        versionCount: {type: integer, description: 系列下版本数}
+        versionCount: {type: integer, description: 已发布版本数（草稿不计）}
         favoriteCount: {type: integer}
         favoritedByMe: {type: boolean, description: 匿名恒为 false}
+        status: {type: string, enum: [DRAFT, PUBLISHED], description: 已实现（V9）}
+        publishedAt: {type: [string, 'null'], format: date-time, description: 首次发布时间，草稿为 null}
         createdBy: {type: string, format: uuid}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
@@ -2057,13 +2070,21 @@ components:
       properties:
         id: {type: string, format: uuid}
         seriesId: {type: string, format: uuid}
-        versionNumber: {type: [string, 'null'], maxLength: 100}
+        versionNumber: {type: [string, 'null'], maxLength: 100, description: 草稿可为 null}
         releaseDate: {type: [string, 'null'], format: date}
         platform: {type: string, enum: [WINDOWS, ANDROID, IOS, MACOS, LINUX, OTHER]}
         description: {type: [string, 'null'], maxLength: 5000}
         commentCount: {type: integer, description: 含回复}
         favoriteCount: {type: integer}
         favoritedByMe: {type: boolean}
+        status: {type: string, enum: [DRAFT, PUBLISHED], description: 已实现（V9）}
+        publishedAt: {type: [string, 'null'], format: date-time, description: 首次发布时间，草稿为 null}
+        numberStatus: {type: string, enum: [EXACT, RANGE, UNKNOWN], description: 已实现（V12 最小子集）}
+        numberText: {type: [string, 'null'], maxLength: 100, description: 版本号范围或补充文本}
+        dateStatus: {type: string, enum: [EXACT, RANGE, UNKNOWN], description: 已实现（V12 最小子集）}
+        releaseDateText: {type: [string, 'null'], maxLength: 100, description: 日期范围或补充文本}
+        iconChoice: {type: string, enum: [INHERIT, UPLOAD, NONE], description: UPLOAD 暂未开放}
+        screenshotsOmitted: {type: boolean, description: true 表示明确暂缺截图}
         createdBy: {type: string, format: uuid}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
@@ -2112,24 +2133,32 @@ components:
     CreateVersionRequest:
       type: object
       additionalProperties: false
-      required: [versionNumber, platform]
+      required: [platform]
       properties:
-        versionNumber: {type: string, minLength: 1, maxLength: 100}
+        versionNumber: {type: [string, 'null'], maxLength: 100, description: 草稿可缺省；发布时必填}
         platform: {type: string, enum: [WINDOWS, ANDROID, IOS, MACOS, LINUX, OTHER]}
         releaseDate: {type: [string, 'null'], format: date, description: 严格 YYYY-MM-DD 的真实日期}
         description: {type: [string, 'null'], maxLength: 5000}
+        status: {type: string, enum: [DRAFT, PUBLISHED], default: PUBLISHED, description: 已实现（V9）；省略即 PUBLISHED}
+        numberStatus: {type: string, enum: [EXACT, RANGE, UNKNOWN], description: 仅草稿可指定，发布端固定 EXACT}
+        numberText: {type: [string, 'null'], maxLength: 100}
+        dateStatus: {type: string, enum: [EXACT, RANGE, UNKNOWN], description: 仅草稿可指定，发布端按 releaseDate 推导}
+        releaseDateText: {type: [string, 'null'], maxLength: 100}
+        iconChoice: {type: string, enum: [INHERIT, UPLOAD, NONE], description: UPLOAD 暂未开放}
+        screenshotsOmitted: {type: boolean, description: 草稿可标记暂缺截图}
 
     UpdateSeriesRequest:
       type: object
       additionalProperties: false
       properties:
         name: {type: string, minLength: 1, maxLength: 100}
-        description: {type: string, minLength: 1, maxLength: 1000}
-        category: {type: string, enum: [INSTANT_MESSAGING, BROWSER, MEDIA, OTHER]}
+        description: {type: [string, 'null'], minLength: 1, maxLength: 1000, description: 草稿属主可清空；已发布不可清空}
+        category: {type: [string, 'null'], enum: [INSTANT_MESSAGING, BROWSER, MEDIA, OTHER, null], description: 草稿属主可清空；已发布不可清空}
         platforms:
           type: array
           maxItems: 6
           items: {type: string, enum: [WINDOWS, ANDROID, IOS, MACOS, LINUX, OTHER]}
+          description: 草稿可清空；已发布非空，不能删仍被版本使用的平台
         note: {type: [string, 'null'], maxLength: 200, description: 修订说明}
         expectedUpdatedAt: {type: string, format: date-time, description: 并发控制，不匹配返回 409}
 
@@ -2137,10 +2166,16 @@ components:
       type: object
       additionalProperties: false
       properties:
-        versionNumber: {type: string, minLength: 1, maxLength: 100}
+        versionNumber: {type: [string, 'null'], maxLength: 100, description: 草稿属主可清空；已发布不可清空}
+        numberStatus: {type: string, enum: [EXACT, RANGE, UNKNOWN], description: 仅草稿可改；已发布固定 EXACT}
+        numberText: {type: [string, 'null'], maxLength: 100}
         platform: {type: string, enum: [WINDOWS, ANDROID, IOS, MACOS, LINUX, OTHER]}
         releaseDate: {type: [string, 'null'], format: date, description: 传 null 或空串清空}
+        dateStatus: {type: string, enum: [EXACT, RANGE, UNKNOWN], description: 仅草稿可改；已发布按 releaseDate 推导}
+        releaseDateText: {type: [string, 'null'], maxLength: 100}
         description: {type: [string, 'null'], maxLength: 5000, description: 传 null 或空串清空}
+        iconChoice: {type: string, enum: [INHERIT, UPLOAD, NONE], description: UPLOAD 暂未开放}
+        screenshotsOmitted: {type: boolean}
         note: {type: [string, 'null'], maxLength: 200}
         expectedUpdatedAt: {type: string, format: date-time}
 
@@ -2316,7 +2351,11 @@ components:
         targetType: {type: string, enum: [SERIES, VERSION]}
         id: {type: string, format: uuid}
         title: {type: string}
-        series: {allOf: [{$ref: '#/components/schemas/SeriesBrief'}], description: 系列草稿为 null}
+        series:
+          oneOf:
+            - $ref: '#/components/schemas/SeriesBrief'
+            - type: 'null'
+          description: 系列草稿为 null
         category: {type: [string, 'null'], enum: [INSTANT_MESSAGING, BROWSER, MEDIA, OTHER, null]}
         updatedAt: {type: string, format: date-time}
         missingFields:
@@ -2351,17 +2390,78 @@ components:
         user: {$ref: '#/components/schemas/PublicUser'}
         stats: {$ref: '#/components/schemas/UserStats'}
 
-    ContributionItem:
+    ContributionVersion:
       type: object
-      required: [type, role, lastActionAt]
+      required: [id, seriesId, versionNumber, platform, status, updatedAt]
       properties:
-        type: {type: string, enum: [VERSION, SERIES, COMMENT]}
-        version: {$ref: '#/components/schemas/Version'}
-        series: {$ref: '#/components/schemas/SeriesBrief'}
-        comment: {$ref: '#/components/schemas/Comment'}
+        id: {type: string, format: uuid}
+        seriesId: {type: string, format: uuid}
+        versionNumber: {type: [string, 'null'], maxLength: 100}
+        platform: {type: string, enum: [WINDOWS, ANDROID, IOS, MACOS, LINUX, OTHER]}
+        status: {type: string, enum: [DRAFT, PUBLISHED]}
+        updatedAt: {type: string, format: date-time}
+
+    ContributionSeries:
+      type: object
+      required: [id, name, category]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, maxLength: 100}
+        category: {type: [string, 'null'], enum: [INSTANT_MESSAGING, BROWSER, MEDIA, OTHER, null]}
+        iconUrl: {type: [string, 'null']}
+
+    ContributionComment:
+      type: object
+      required: [id, versionId, content, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        versionId: {type: string, format: uuid}
+        content: {type: string, maxLength: 1000}
+        createdAt: {type: string, format: date-time}
+
+    VersionContribution:
+      type: object
+      required: [type, version, series, role, draft, lastActionAt]
+      properties:
+        type: {type: string, enum: [VERSION]}
+        version: {$ref: '#/components/schemas/ContributionVersion'}
+        series: {$ref: '#/components/schemas/ContributionSeries'}
         role: {type: string, enum: [CREATOR, EDITOR]}
-        draft: {type: boolean, description: 仅「我的贡献」返回}
+        draft: {type: boolean, description: V9 前恒为 false}
         lastActionAt: {type: string, format: date-time}
+
+    SeriesContribution:
+      type: object
+      required: [type, series, role, draft, lastActionAt]
+      properties:
+        type: {type: string, enum: [SERIES]}
+        series: {$ref: '#/components/schemas/Series'}
+        role: {type: string, enum: [CREATOR, EDITOR]}
+        draft: {type: boolean, description: V9 前恒为 false}
+        lastActionAt: {type: string, format: date-time}
+
+    CommentContribution:
+      type: object
+      required: [type, comment, version, series, role, lastActionAt]
+      properties:
+        type: {type: string, enum: [COMMENT]}
+        comment: {$ref: '#/components/schemas/ContributionComment'}
+        version: {$ref: '#/components/schemas/ContributionVersion'}
+        series: {$ref: '#/components/schemas/ContributionSeries'}
+        role: {type: string, enum: [CREATOR, EDITOR]}
+        lastActionAt: {type: string, format: date-time}
+
+    ContributionItem:
+      oneOf:
+        - $ref: '#/components/schemas/VersionContribution'
+        - $ref: '#/components/schemas/SeriesContribution'
+        - $ref: '#/components/schemas/CommentContribution'
+      discriminator:
+        propertyName: type
+        mapping:
+          VERSION: '#/components/schemas/VersionContribution'
+          SERIES: '#/components/schemas/SeriesContribution'
+          COMMENT: '#/components/schemas/CommentContribution'
 
     ContributionList:
       allOf:

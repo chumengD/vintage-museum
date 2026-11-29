@@ -1,6 +1,7 @@
 package cn.digitalmemory.museum.favorite;
 
 import cn.digitalmemory.museum.common.ApiException;
+import cn.digitalmemory.museum.content.ContentVisibility;
 import cn.digitalmemory.museum.favorite.Favorite.TargetType;
 import cn.digitalmemory.museum.series.SeriesRepository;
 import cn.digitalmemory.museum.series.SeriesService;
@@ -26,20 +27,22 @@ public class FavoriteService {
     private final SeriesService seriesService;
     private final VersionService versionService;
     private final TransactionTemplate transactions;
+    private final ContentVisibility visibility;
 
     public FavoriteService(FavoriteRepository favorites, SeriesRepository series, VersionRepository versions,
                            SeriesService seriesService, VersionService versionService,
-                           TransactionTemplate transactions) {
+                           TransactionTemplate transactions, ContentVisibility visibility) {
         this.favorites = favorites;
         this.series = series;
         this.versions = versions;
         this.seriesService = seriesService;
         this.versionService = versionService;
         this.transactions = transactions;
+        this.visibility = visibility;
     }
 
     public void favoriteSeries(UUID seriesId, UUID userId) {
-        series.findById(seriesId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SERIES_NOT_FOUND", "系列不存在"));
+        visibility.requirePublishedSeries(seriesId);
         save(userId, TargetType.SERIES, seriesId);
     }
 
@@ -49,7 +52,7 @@ public class FavoriteService {
     }
 
     public void favoriteVersion(UUID versionId, UUID userId) {
-        versions.findById(versionId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "VERSION_NOT_FOUND", "版本不存在"));
+        visibility.requirePublishedVersion(versionId);
         save(userId, TargetType.VERSION, versionId);
     }
 

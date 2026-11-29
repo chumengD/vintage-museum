@@ -1,12 +1,18 @@
 package cn.digitalmemory.museum.series;
 
+import cn.digitalmemory.museum.comment.CommentRepository;
 import cn.digitalmemory.museum.common.ApiException;
+import cn.digitalmemory.museum.content.ContentStatus;
+import cn.digitalmemory.museum.content.ContentVisibility;
+import cn.digitalmemory.museum.content.PublishValidator;
 import cn.digitalmemory.museum.favorite.Favorite.TargetType;
 import cn.digitalmemory.museum.favorite.FavoriteCounts;
 import cn.digitalmemory.museum.favorite.FavoriteRepository;
 import cn.digitalmemory.museum.revision.RevisionService;
 import cn.digitalmemory.museum.revision.RevisionService.Change;
 import cn.digitalmemory.museum.revision.RevisionTargetType;
+import cn.digitalmemory.museum.screenshot.ScreenshotRepository;
+import cn.digitalmemory.museum.screenshot.ScreenshotStorage;
 import cn.digitalmemory.museum.version.VersionRepository;
 import java.io.IOException;
 import java.time.Instant;
@@ -36,10 +42,16 @@ public class SeriesService {
     private final FavoriteCounts favoriteCounts;
     private final FavoriteRepository favorites;
     private final RevisionService revisions;
+    private final ContentVisibility visibility;
+    private final CommentRepository comments;
+    private final ScreenshotRepository screenshots;
+    private final ScreenshotStorage storage;
 
     public SeriesService(SeriesRepository series, SeriesIcons icons, TransactionTemplate transactions,
                          VersionRepository versions, FavoriteCounts favoriteCounts,
-                         FavoriteRepository favorites, RevisionService revisions) {
+                         FavoriteRepository favorites, RevisionService revisions,
+                         ContentVisibility visibility, CommentRepository comments,
+                         ScreenshotRepository screenshots, ScreenshotStorage storage) {
         this.series = series;
         this.icons = icons;
         this.transactions = transactions;
@@ -47,38 +59,55 @@ public class SeriesService {
         this.favoriteCounts = favoriteCounts;
         this.favorites = favorites;
         this.revisions = revisions;
+        this.visibility = visibility;
+        this.comments = comments;
+        this.screenshots = screenshots;
+        this.storage = storage;
     }
 
     public SoftwareSeries.View create(CreateRequest request, MultipartFile icon, UUID user) throws IOException {
+        var status = request.status() == null ? ContentStatus.PUBLISHED : request.status();
         var errors = new LinkedHashMap<String, String>();
         String name = request.name() == null ? "" : request.name().strip();
-        String description = request.description() == null ? "" : request.description().strip();
         if (name.isEmpty() || name.length() > 100) errors.put("name", "系列名称须为 1～100 字");
-        if (description.isEmpty() || description.length() > 1000) errors.put("description", "简介须为 1～1000 字");
-        if (!CATEGORIES.contains(Objects.toString(request.category(), "")))
-            errors.put("category", "请选择有效的软件分类");
-        var platforms = request.platforms();
-        if (platforms == null || platforms.isEmpty() || platforms.size() > 6
+
+        String description = request.description() == null ? null : request.description().strip();
+        if (description != null && description.isEmpty()) description = null;
+        if (description != null && description.length() > 1000) errors.put("description", "简介须为 1～1000 字");
+        if (status == ContentStatus.PUBLISHED && description == null) errors.put("description", "简介须为 1～1000 字");
+
+        String category = request.category();
+        if (category != null && !CATEGORIES.contains(category)) errors.put("category", "请选择有效的软件分类");
+        if (status == ContentStatus.PUBLISHED && category == null) errors.put("category", "请选择有效的软件分类");
+
+        var platforms = request.platforms() == null ? List.<String>of() : request.platforms();
+        if (platforms.size() > 6
                 || platforms.stream().anyMatch(p -> p == null || !PLATFORMS.contains(p))
                 || new HashSet<>(platforms).size() != platforms.size()) errors.put("platforms", "请选择不重复的有效平台");
+        if (status == ContentStatus.PUBLISHED && platforms.isEmpty()) errors.put("platforms", "请选择不重复的有效平台");
         if (!errors.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "请检查输入字段", errors);
 
         String key = icons.save(icon);
+        String revisionDescription = description;
+        String revisionCategory = category;
+        List<String> revisionPlatforms = platforms;
         try {
-            return transactions.execute(status -> {
-                var saved = series.saveAndFlush(new SoftwareSeries(name, description,
-                        request.category(), new HashSet<>(platforms), key, user));
-                revisions.record(RevisionTargetType.SERIES, saved.getId(), user, List.of(
-                        new Change("name", null, name),
-                        new Change("description", null, description),
-                        new Change("category", null, categoryLabel(request.category())),
-                        new Change("platforms", null, platformsText(platforms))
-                ), "创建");
+            return transactions.execute(status1 -> {
+                var saved = series.saveAndFlush(new SoftwareSeries(name, revisionDescription,
+                        revisionCategory, new HashSet<>(revisionPlatforms), key, user, status));
+                var changes = new ArrayList<Change>();
+                changes.add(new Change("name", null, name));
+                if (revisionDescription != null) changes.add(new Change("description", null, revisionDescription));
+                if (revisionCategory != null) changes.add(new Change("category", null, categoryLabel(revisionCategory)));
+                if (!revisionPlatforms.isEmpty()) changes.add(new Change("platforms", null, platformsText(revisionPlatforms)));
+                revisions.record(RevisionTargetType.SERIES, saved.getId(), user, changes, "创建");
                 return saved.view();
             });
         } catch (RuntimeException failure) {
             try { icons.delete(key); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
-            if (failure instanceof DataIntegrityViolationException && series.existsByNormalizedName(name.toLowerCase(Locale.ROOT))) {
+            if (status == ContentStatus.PUBLISHED
+                    && failure instanceof DataIntegrityViolationException
+                    && series.existsByPublishedNormalizedName(name.toLowerCase(Locale.ROOT))) {
                 throw new ApiException(HttpStatus.CONFLICT, "SERIES_ALREADY_EXISTS", "同名系列已存在");
             }
             throw failure;
@@ -99,20 +128,21 @@ public class SeriesService {
     }
 
     public SoftwareSeries.View detail(UUID id, UUID userId) {
-        return view(find(id), userId);
+        return view(visibility.requireSeries(id, userId), userId);
     }
 
     public SoftwareSeries.View view(SoftwareSeries record, UUID userId) {
         var id = record.getId();
         var favorited = favoriteCounts.favoritedBy(userId, TargetType.SERIES, List.of(id)).contains(id);
-        return record.view(versions.countBySeriesId(id), favoriteCounts.count(TargetType.SERIES, id), favorited);
+        return record.view(versions.countBySeriesIdAndStatus(id, ContentStatus.PUBLISHED),
+                favoriteCounts.count(TargetType.SERIES, id), favorited);
     }
 
     public List<SoftwareSeries.View> views(List<SoftwareSeries> records, UUID userId) {
         if (records.isEmpty()) return List.of();
         var ids = records.stream().map(SoftwareSeries::getId).toList();
         var versionCounts = new HashMap<UUID, Long>();
-        for (var row : versions.countBySeriesIds(ids)) {
+        for (var row : versions.countBySeriesIdsAndStatus(ids, ContentStatus.PUBLISHED)) {
             versionCounts.put((UUID) row[0], ((Number) row[1]).longValue());
         }
         var favoriteCountsById = favoriteCounts.counts(TargetType.SERIES, ids);
@@ -131,13 +161,17 @@ public class SeriesService {
     public Listing list(int page, int size, UUID userId) {
         if (page < 0 || size < 1 || size > 100)
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "page 须大于等于 0，size 须为 1～100");
-        var result = series.findAll(PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
+        var result = series.findByStatus(ContentStatus.PUBLISHED,
+                PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
         return new Listing(views(result.getContent(), userId), page, size, result.getTotalElements(), result.getTotalPages());
     }
 
     public UpdateResult update(UUID id, Map<String, Object> body, UUID userId) {
         return transactions.execute(status -> {
             var record = findForUpdate(id);
+            if (record.isDraft() && !record.getCreatedBy().equals(userId)) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "SERIES_NOT_FOUND", "系列不存在");
+            }
             var errors = new LinkedHashMap<String, String>();
             rejectUnknownFields(body, PATCH_FIELDS, errors);
 
@@ -153,19 +187,30 @@ public class SeriesService {
             String description = record.getDescription();
             if (body.containsKey("description")) {
                 var value = body.get("description");
-                if (!(value instanceof String text)) errors.put("description", "简介须为 1～1000 字");
-                else {
+                if (value == null) {
+                    if (!record.isDraft()) errors.put("description", "简介须为 1～1000 字，且不能清空");
+                    description = null;
+                } else if (!(value instanceof String text)) {
+                    errors.put("description", "简介须为 1～1000 字");
+                } else {
                     description = text.strip();
-                    if (description.isEmpty() || description.length() > 1000)
-                        errors.put("description", "简介须为 1～1000 字，且不能清空");
+                    if (description.isEmpty()) {
+                        description = null;
+                        if (!record.isDraft()) errors.put("description", "简介须为 1～1000 字，且不能清空");
+                    } else if (description.length() > 1000) {
+                        errors.put("description", "简介须为 1～1000 字");
+                    }
                 }
             }
             String category = record.getCategory();
             if (body.containsKey("category")) {
                 var value = body.get("category");
-                if (!(value instanceof String text) || !CATEGORIES.contains(text))
+                if (value == null) {
+                    if (!record.isDraft()) errors.put("category", "请选择有效的软件分类");
+                    category = null;
+                } else if (!(value instanceof String text) || !CATEGORIES.contains(text)) {
                     errors.put("category", "请选择有效的软件分类");
-                else category = text;
+                } else category = text;
             }
             Set<String> platforms = record.getPlatforms();
             if (body.containsKey("platforms")) {
@@ -181,21 +226,23 @@ public class SeriesService {
                         }
                         parsed.add(platform);
                     }
-                    if (!valid || parsed.isEmpty() || parsed.size() > 6 || parsed.size() != list.size()) {
+                    if (!valid || parsed.size() > 6 || parsed.size() != list.size()
+                            || (!record.isDraft() && parsed.isEmpty())) {
                         errors.put("platforms", "请选择不重复的有效平台");
-                    } else {
+                    } else if (!record.isDraft()) {
                         var used = versions.findDistinctPlatformsBySeriesId(id);
                         if (!parsed.containsAll(used))
                             errors.put("platforms", "不能删除仍被现有版本使用的平台");
                         else platforms = parsed;
-                    }
+                    } else platforms = parsed;
                 }
             }
             String note = note(body, errors);
             Instant expected = expectedUpdatedAt(body, errors);
 
             if (!errors.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "请检查输入字段", errors);
-            if (body.containsKey("name") && series.existsByNormalizedNameAndIdNot(name.toLowerCase(Locale.ROOT), id))
+            if (!record.isDraft() && body.containsKey("name")
+                    && series.existsByPublishedNormalizedNameAndIdNot(name.toLowerCase(Locale.ROOT), id))
                 throw new ApiException(HttpStatus.CONFLICT, "SERIES_ALREADY_EXISTS", "同名系列已存在");
             if (expected != null && !expected.equals(record.getUpdatedAt()))
                 throw new ApiException(HttpStatus.CONFLICT, "CONCURRENT_MODIFICATION", "对象已被其他用户修改，请刷新后重试");
@@ -203,9 +250,9 @@ public class SeriesService {
             var changes = new ArrayList<Change>();
             if (!name.equals(record.getName()))
                 changes.add(new Change("name", record.getName(), name));
-            if (!description.equals(record.getDescription()))
+            if (!Objects.equals(description, record.getDescription()))
                 changes.add(new Change("description", record.getDescription(), description));
-            if (!category.equals(record.getCategory()))
+            if (!Objects.equals(category, record.getCategory()))
                 changes.add(new Change("category", categoryLabel(record.getCategory()), categoryLabel(category)));
             if (!platforms.equals(record.getPlatforms()))
                 changes.add(new Change("platforms", platformsText(record.getPlatforms()), platformsText(platforms)));
@@ -216,7 +263,7 @@ public class SeriesService {
             try {
                 series.saveAndFlush(record);
             } catch (DataIntegrityViolationException failure) {
-                if (series.existsByNormalizedNameAndIdNot(name.toLowerCase(Locale.ROOT), id))
+                if (!record.isDraft() && series.existsByPublishedNormalizedNameAndIdNot(name.toLowerCase(Locale.ROOT), id))
                     throw new ApiException(HttpStatus.CONFLICT, "SERIES_ALREADY_EXISTS", "同名系列已存在");
                 throw failure;
             }
@@ -225,25 +272,79 @@ public class SeriesService {
         });
     }
 
-    public void delete(UUID id, UUID userId) {
-        String iconKey = transactions.execute(status -> {
+    public SoftwareSeries.View publish(UUID id, UUID userId) {
+        return transactions.execute(status -> {
             var record = findForUpdate(id);
+            if (record.getStatus() == ContentStatus.PUBLISHED)
+                throw new ApiException(HttpStatus.CONFLICT, "ALREADY_PUBLISHED", "该系列已发布");
             if (!record.getCreatedBy().equals(userId))
-                throw new ApiException(HttpStatus.FORBIDDEN, "NOT_RESOURCE_OWNER", "只有创建者可以删除该系列");
-            if (versions.countBySeriesId(id) > 0)
-                throw new ApiException(HttpStatus.CONFLICT, "SERIES_NOT_EMPTY", "请先删除该系列下的所有版本");
+                throw new ApiException(HttpStatus.NOT_FOUND, "SERIES_NOT_FOUND", "系列不存在");
+            var missing = PublishValidator.seriesMissing(record);
+            if (!missing.isEmpty())
+                throw new ApiException(HttpStatus.BAD_REQUEST, "DRAFT_INCOMPLETE", "草稿尚未填写完整", missing);
+            if (series.existsByPublishedNormalizedNameAndIdNot(record.getNormalizedName(), id))
+                throw new ApiException(HttpStatus.CONFLICT, "SERIES_ALREADY_EXISTS", "同名系列已存在");
+            record.publish(Instant.now());
+            try {
+                series.saveAndFlush(record);
+            } catch (DataIntegrityViolationException failure) {
+                if (series.existsByPublishedNormalizedNameAndIdNot(record.getNormalizedName(), id))
+                    throw new ApiException(HttpStatus.CONFLICT, "SERIES_ALREADY_EXISTS", "同名系列已存在");
+                throw failure;
+            }
+            revisions.record(RevisionTargetType.SERIES, id, userId,
+                    List.of(new Change("status", "DRAFT", "PUBLISHED")), "发布");
+            return view(record, userId);
+        });
+    }
+
+    public void delete(UUID id, UUID userId) {
+        Cleanup cleanup = transactions.execute(status -> {
+            var record = findForUpdate(id);
+            var files = new ArrayList<String>();
+            if (record.isDraft()) {
+                if (!record.getCreatedBy().equals(userId))
+                    throw new ApiException(HttpStatus.NOT_FOUND, "SERIES_NOT_FOUND", "系列不存在");
+                for (var version : versions.findAllBySeriesId(id)) {
+                    var versionScreenshots = screenshots.findAllByVersionId(version.getId());
+                    files.addAll(versionScreenshots.stream().map(s -> s.getStorageKey()).toList());
+                    comments.deleteByVersionId(version.getId());
+                    favorites.deleteByTargetTypeAndTargetId(TargetType.VERSION, version.getId());
+                    revisions.deleteAll(RevisionTargetType.VERSION, version.getId());
+                    screenshots.deleteAll(versionScreenshots);
+                    versions.delete(version);
+                }
+                versions.flush();
+            } else {
+                if (!record.getCreatedBy().equals(userId))
+                    throw new ApiException(HttpStatus.FORBIDDEN, "NOT_RESOURCE_OWNER", "只有创建者可以删除该系列");
+                if (versions.countBySeriesId(id) > 0)
+                    throw new ApiException(HttpStatus.CONFLICT, "SERIES_NOT_EMPTY", "请先删除该系列下的所有版本");
+            }
             var key = record.getIconStorageKey();
             favorites.deleteByTargetTypeAndTargetId(TargetType.SERIES, id);
             revisions.deleteAll(RevisionTargetType.SERIES, id);
             series.delete(record);
             series.flush();
-            return key;
+            return new Cleanup(files, key);
         });
         try {
-            icons.delete(iconKey);
+            icons.delete(cleanup.iconKey());
         } catch (IOException failure) {
             log.warn("删除系列图标失败: {}", failure.getClass().getName());
         }
+        for (var key : cleanup.screenshotKeys()) {
+            try {
+                storage.delete(key);
+            } catch (IOException failure) {
+                log.warn("删除版本截图失败: {}", failure.getClass().getName());
+            }
+        }
+    }
+
+    public byte[] readIcon(UUID id, UUID userId) throws IOException {
+        var record = visibility.requireSeries(id, userId);
+        return icons.read(record.getIconStorageKey());
     }
 
     private void rejectUnknownFields(Map<String, Object> body, Set<String> allowed, Map<String, String> errors) {
@@ -297,6 +398,7 @@ public class SeriesService {
     }
 
     private static String categoryLabel(String category) {
+        if (category == null) return null;
         return switch (category) {
             case "INSTANT_MESSAGING" -> "即时通讯";
             case "BROWSER" -> "浏览器";
@@ -305,7 +407,9 @@ public class SeriesService {
         };
     }
 
-    public record CreateRequest(String name, String description, String category, List<String> platforms) {}
+    public record CreateRequest(String name, String description, String category, List<String> platforms,
+                                ContentStatus status) {}
     public record Listing(List<SoftwareSeries.View> items, int page, int size, long totalElements, int totalPages) {}
     public record UpdateResult(SoftwareSeries.View series, RevisionService.RevisionSummary revision) {}
+    private record Cleanup(List<String> screenshotKeys, String iconKey) {}
 }
