@@ -30,6 +30,15 @@ public class User {
     @Column(length = 254)
     private String email;
 
+    @Column(name = "display_name", length = 40)
+    private String displayName;
+
+    @Column(length = 200)
+    private String bio;
+
+    @Column(name = "avatar_storage_key", length = 100)
+    private String avatarStorageKey;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 16)
@@ -60,9 +69,23 @@ public class User {
     public String getUsername() { return username; }
     public String getPasswordHash() { return passwordHash; }
     public String getEmail() { return email; }
+    public String getDisplayName() { return displayName; }
+    public String getBio() { return bio; }
+    public String getAvatarStorageKey() { return avatarStorageKey; }
     public Status getStatus() { return status; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+
+    public void updateProfile(String displayName, String bio) {
+        this.displayName = displayName;
+        this.bio = bio;
+        this.updatedAt = Instant.now();
+    }
+
+    public void changeAvatar(String avatarStorageKey) {
+        this.avatarStorageKey = avatarStorageKey;
+        this.updatedAt = Instant.now();
+    }
 
     public enum Status { ACTIVE, DISABLED }
 }

@@ -1,11 +1,17 @@
 # 中国互联网数字记忆博物馆后端
 
-技术栈：Spring Boot 4.1.2、Java 21、Maven、Spring Security、JPA、H2 2.5.252 文件数据库。
+技术栈：Spring Boot 4.1.2、Java 21、Maven、Spring Security、JPA、PostgreSQL 17。
 已实现用户表和注册接口，密码使用 Argon2id 保存，数据库由 Flyway 初始化。
 已实现 username + password 登录、JWT Cookie 认证、查询当前用户及退出；email 仅为账号资料，不用于登录。
 已新增软件系列创建、可选小图标上传、公开分页列表及详情查询；接口约定见 [系列接口说明](docs/series-api.md)，IDEA 示例见 `api/series.http`。
 已实现系列下添加版本、按平台分页浏览及版本详情，详见 [版本接口说明](docs/version-api.md) 和 `api/version.http`。
 已实现版本截图单张上传、多张关联、公开分页列表与图片读取，详见 [截图接口说明](docs/screenshot-api.md) 和 `api/screenshot.http`。
+已实现版本评论与回复、系列/版本收藏与「我的收藏」，详见 [评论接口说明](docs/comments-api.md) 与 [收藏接口说明](docs/favorites-api.md)。
+已实现系列/版本编辑、删除、修改历史与贡献者，详见 [编辑与修改历史](docs/editing-api.md)。
+已实现个人资料编辑、头像上传/读取/删除、公开贡献者档案与统计、公开/本人贡献列表，详见 [个人资料接口](docs/profile-api.md) 与 [个人主页业务逻辑](docs/profile-page.md)。
+已实现草稿与发布（V9 + V12 最小子集）：草稿仅属主可见、草稿箱、系列/版本发布五项校验、影子唯一键与公开查询状态过滤，详见 [草稿与发布](docs/drafts-api.md)。
+
+已设计但尚未实现的能力（只有文档，没有代码）：标签/来源/版本图标、修改密码与找回密码、服务端搜索与统计。先从 [接口设计总览](docs/api-overview.md) 读约定与权限矩阵，再按模块查看 [标签与来源](docs/tags-source-icon-api.md)、[密码](docs/password-api.md)、[搜索与统计](docs/search-stats-api.md)。
 
 ## 在 IntelliJ IDEA 中运行
 
@@ -18,11 +24,17 @@
 默认使用 `dev` 配置，仅用于本机开发。没有网页首页；直接在地址栏访问受保护路径仍会返回 401。
 注册使用 `POST /api/auth/register`，可在 IDEA 中打开 `api/register.http` 执行请求，完整约定见 [注册接口说明](docs/register-api.md)。
 登录全流程可打开 `api/auth.http` 按顺序执行，详见 [登录接口说明](docs/auth-api.md)。
-在 IDEA 中重新加载 Maven 依赖，停止旧进程后再运行启动类。Flyway 会自动创建用户表，无需删库或手动执行 SQL。
-首次启动会在根目录的 `data/` 中创建 H2 数据库。该目录不应提交版本控制。
-本地开发数据库使用专用演示密码；可用 `MUSEUM_DB_PASSWORD` 覆盖，已有数据库必须继续使用其创建时的密码。
-H2 控制台关闭。公开部署需单独准备部署配置，此开发配置不用于公开服务。
+在 IDEA 中重新加载 Maven 依赖，停止旧进程后再运行启动类。Flyway 会自动建表，但首次启动前需要先创建 PostgreSQL 角色与数据库。
+运行时数据库是本机 PostgreSQL 17（默认 `jdbc:postgresql://127.0.0.1:5432/museum`）。首次使用先确认 `postgresql-x64-17` 服务在运行，并在本目录执行一次建库脚本（需要 postgres 超级用户密码）：
+
+```powershell
+& "C:\Program Files\PostgreSQL\17\bin\psql.exe" -h 127.0.0.1 -p 5432 -U postgres -f scripts/init-postgres.sql
+```
+
+脚本幂等创建应用账号 `museum_app`（开发演示口令 `museum-dev-only`）、开发库 `museum` 和冒烟测试库 `museum_test`，并检查数据库编码必须为 UTF8。
+连接信息可用 `MUSEUM_DB_URL` / `MUSEUM_DB_USERNAME` / `MUSEUM_DB_PASSWORD` 覆盖；公开部署必须使用强口令和独立部署配置，此开发配置不用于公开服务。
 开发环境首次启动会自动在 `data/jwt-secret.key` 保存随机 JWT 密钥；重启沿用，不要删除或提交。
+用户头像默认保存在 `data/uploads/avatars/`，可用 `MUSEUM_AVATARS_DIR`（或 `museum.storage.avatars`）覆盖；头像由服务端统一重编码为 PNG。
 不需要手动配置开发密钥。部署时应启用独立配置，并通过 `MUSEUM_JWT_SECRET` 提供 Base64 编码的安全随机密钥。
 
 ## 命令行
@@ -40,9 +52,17 @@ mvn spring-boot:run
 java -jar target/museum-backend-0.0.1-SNAPSHOT.jar
 ```
 
-命令行运行时用 `Ctrl+C` 正常停止服务，等待连接池和 H2 关闭完成后再重启。
+自动化测试默认使用 H2 内存数据库，不读取或修改开发数据库。
+另有一组默认跳过的真实 PostgreSQL 冒烟测试，只有显式提供连接时才运行（目标库必须是专用的 `museum_test`）：
 
-自动化测试使用独立的内存数据库和临时文件数据库，不读取或修改开发数据库。
+```text
+$env:MUSEUM_TEST_PG_URL='jdbc:postgresql://127.0.0.1:5432/museum_test'
+$env:MUSEUM_TEST_PG_USERNAME='museum_app'
+$env:MUSEUM_TEST_PG_PASSWORD='museum-dev-only'
+mvn -Dmaven.repo.local=.maven/repository test -Dtest=PostgresSchemaTests
+```
+
+该测试会在 PostgreSQL 上重放全部 Flyway 迁移、让 Hibernate 执行 `validate`，并验证 UUID 与 `timestamp with time zone` 的读写往返。
 
 本次建立项目时，为避免修改全局 Maven 缓存，依赖下载到项目的 `.maven/repository/`。
 如需复用这份缓存，可执行：
@@ -53,21 +73,9 @@ mvn -Dmaven.repo.local=.maven/repository spring-boot:run
 ```
 
 项目骨架已通过构建、数据库及启动检查，用户已确认能够在 IDEA 启动。
-全部 66 项自动测试通过，覆盖注册、邮箱及数据库升级、登录、JWT 校验、Cookie 退出、基础请求防护、系列与图标、版本及截图上传、图片限制、失败清理和公开浏览，使用隔离数据库和测试上传目录。
-另已使用打包程序和隔离的开发数据库、密钥验证：注册 201、登录 200、服务重启后原 JWT 查询用户 200、退出 204。测试进程已停止，不影响现有开发账号。
-另已用隔离文件数据库启动两次，验证首次注册返回 201、重启后同名注册返回 409，确认迁移可重复执行且账号持久保存。
-
-## 注册接口报 500 的数据库版本问题
-
-H2 2.4.240 存在 `CHECK (... IN ...)` 跨连接缺陷：建表连接被连接池回收后，约束仍可能引用已关闭的连接，注册写入合法的 `ACTIVE` 状态也会报 `CK_APP_USERS_STATUS` / `23514-240`。这会表现为服务启动正常、列表可访问，但注册返回“服务暂时不可用”。短时间内运行的注册测试可能无法触发连接回收。
-
-项目在 `pom.xml` 中固定 H2 2.5.252，包含[上游修复 #4311](https://github.com/h2database/h2database/pull/4311)。修改依赖后需要重新打包并重启服务。升级前停止服务并备份 `data/`，保留现有数据库和 JWT 密钥。
-
-`UserStatusConstraintTests` 在内存和文件数据库中加载真实迁移，关闭迁移连接后从另一连接写入用户，验证有效状态可写入、非法状态仍被拒绝，以及文件数据库重开后数据仍在。可单独运行：
-
-```text
-mvn -Dmaven.repo.local=.maven/repository -Dtest=UserStatusConstraintTests test
-```
+102 项自动测试通过（另有 3 项 PostgreSQL 用例在未设置 MUSEUM_TEST_PG_URL 时跳过），覆盖注册、邮箱及数据库升级、登录、JWT 校验、Cookie 退出、统一 API 写请求防护（Origin、X-App-Request、CSRF 豁免、公开 GET 可选认证）、系列与图标、版本及截图上传、图片限制、失败清理、评论与回复、收藏与我的收藏、编辑/删除/修订/贡献者、个人资料与头像、公开档案与统计、公开/本人贡献列表、草稿与发布（可见性、草稿箱、五项校验、发布后公开）及公开浏览，使用隔离数据库和测试上传目录。
+另在真实 PostgreSQL 17 上验证：显式提供 `MUSEUM_TEST_PG_URL` 后，`PostgresSchemaTests` 的 3 项用例通过（重放全部 10 个 Flyway 迁移（V1–V10）、Hibernate `validate`、UUID 与 `timestamp with time zone` 往返、V10 三列类型）；用打包后的 jar 连接 `museum` 库完成注册 201、登录 200、`/api/auth/me` 200、创建系列/版本/截图各 201、读取截图图片 200。
+重启该 jar 后 Flyway 输出 `Schema "public" is up to date. No migration necessary.`，原账号登录与系列列表仍返回 200，确认迁移可重复执行且数据持久保存。冒烟测试账号、系列与上传文件位于隔离库和 `target/smoke/`，不进版本库。
 
 ## 账号规则
 
@@ -75,7 +83,7 @@ mvn -Dmaven.repo.local=.maven/repository -Dtest=UserStatusConstraintTests test
 - 密码：4～64 个 Unicode 码点；不去空格、不改大小写、不截断；注册和登录使用同一编码器。
 - 邮箱：注册时可选填写，校验基本格式及最长 254 字符；不验证归属、不要求唯一，登录仍只使用 username。已有用户通过数据库迁移增加可空邮箱字段，无需删库。
 - 注册成功后手动登录，不自动签发 JWT。
-- 登录采用 30 分钟 JWT + HttpOnly Cookie，不做 refresh token，过期重新登录。退出只清除当前浏览器 Cookie，已复制的 JWT 到期前仍可能使用；重复登录及单纯修改密码不会自动撤销旧 JWT。
+- 登录采用 30 分钟 JWT + HttpOnly Cookie，不做 refresh token，过期重新登录。退出只清除当前浏览器 Cookie，已复制的 JWT 到期前仍可能使用；重复登录及单纯修改密码不会自动撤销旧 JWT。设计中的改密接口会递增 `token_version` 使旧 JWT 立即失效，见 [密码接口说明](docs/password-api.md)。
 
 注册成功不自动登录。通过注册接口创建测试账号；项目不包含默认业务用户。
 登录后 GET /api/auth/me 返回当前用户；退出后浏览器不再携带 Cookie，该请求返回 401。

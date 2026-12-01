@@ -1,6 +1,7 @@
 package cn.digitalmemory.museum.series;
 
 import cn.digitalmemory.museum.auth.JwtTokenService;
+import cn.digitalmemory.museum.revision.RevisionRepository;
 import cn.digitalmemory.museum.user.*;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -24,12 +25,14 @@ class SeriesTests {
     @Value("${local.server.port}") int port;
     @Autowired UserRepository users;
     @Autowired SeriesRepository series;
+    @Autowired RevisionRepository revisions;
     @Autowired JwtTokenService tokens;
     @Autowired ObjectMapper json;
     HttpClient client;
     String cookie;
     @BeforeEach void setup() {
         client = HttpClient.newHttpClient();
+        revisions.deleteAll();
         series.deleteAll();
         users.deleteAll();
         var user = users.saveAndFlush(new User("series_tester", "unused-test-hash", null));

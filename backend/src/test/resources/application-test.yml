@@ -9,6 +9,8 @@ museum:
       secret: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZg==
 
 spring:
+  # 默认单测走 H2 内存库，构建不依赖外部服务；真实 PostgreSQL 由
+  # PostgresSchemaTests 在设置 MUSEUM_TEST_PG_URL 时单独验证。
   datasource:
     url: jdbc:h2:mem:museum-test;DB_CLOSE_DELAY=-1
     username: sa

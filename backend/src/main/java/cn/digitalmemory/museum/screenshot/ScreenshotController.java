@@ -22,10 +22,15 @@ public class ScreenshotController {
     }
     @GetMapping("/api/versions/{versionId}/screenshots")
     public ScreenshotService.Listing list(@PathVariable UUID versionId, @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) { return screenshots.list(versionId, page, size); }
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal RegistrationService.UserView user) {
+        return screenshots.list(versionId, page, size, user == null ? null : user.id());
+    }
     @GetMapping(value = "/api/screenshots/{id}/image", produces = MediaType.IMAGE_PNG_VALUE)
-    public ResponseEntity<Resource> image(@PathVariable UUID id) {
-        return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).header("X-Content-Type-Options", "nosniff").body(screenshots.image(id));
+    public ResponseEntity<Resource> image(@PathVariable UUID id,
+            @AuthenticationPrincipal RegistrationService.UserView user) {
+        return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).header("X-Content-Type-Options", "nosniff")
+                .body(screenshots.image(id, user == null ? null : user.id()));
     }
     public record ScreenshotResponse(VersionScreenshot.View screenshot) {}
 }

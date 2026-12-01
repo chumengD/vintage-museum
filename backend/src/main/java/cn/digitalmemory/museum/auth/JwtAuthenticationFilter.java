@@ -3,6 +3,7 @@ package cn.digitalmemory.museum.auth;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import cn.digitalmemory.museum.common.ApiErrorWriter;
 import cn.digitalmemory.museum.common.ApiException;
 import cn.digitalmemory.museum.user.User;
@@ -17,6 +18,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
+    public static final String AUTH_FAILURE_ATTRIBUTE = JwtAuthenticationFilter.class.getName() + ".AUTH_FAILURE";
+    private static final Set<String> PUBLIC_AUTH_WRITES = Set.of(
+            "/api/auth/login", "/api/auth/register", "/api/auth/logout");
+
     private final JwtTokenService tokens;
     private final AuthCookies cookies;
     private final UserRepository users;
@@ -31,10 +36,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        // 当前用户查询、系列及版本创建需要认证；公开浏览不受旧 Cookie 影响。
+        // 公开浏览也尝试解析 Cookie：有有效凭据时设置 principal，无效时由后置入口点决定是否 401。
         // 登录、注册忽略旧 Cookie；退出即使凭据失效也允许清理。
-        return !(request.getMethod().equals("GET") && request.getServletPath().equals("/api/auth/me"))
-                && !(request.getMethod().equals("POST") && BusinessRequestPaths.isCreatePath(request.getServletPath()));
+        if (!ApiRequestPolicy.isApiRequest(request)) { return true; }
+        return "POST".equals(request.getMethod()) && PUBLIC_AUTH_WRITES.contains(request.getServletPath());
     }
 
     @Override
@@ -53,8 +58,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         UsernamePasswordAuthenticationToken.authenticated(principal, null, List.of()));
             }
         } catch (ApiException exception) {
-            errors.write(response, exception.status().value(), exception.code(), exception.getMessage(), exception.fieldErrors());
-            return;
+            // 公开 GET 继续匿名；受保护端点由 authenticationEntryPoint 输出具体错误码。
+            request.setAttribute(AUTH_FAILURE_ATTRIBUTE, exception);
         } catch (DataAccessException exception) {
             var requestId = errors.write(response, 500, "INTERNAL_ERROR", "服务暂时不可用，请稍后重试", Map.of());
             logger.error("Authentication database failure, requestId=" + requestId);

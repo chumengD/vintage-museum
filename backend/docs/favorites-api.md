@@ -2,7 +2,7 @@
 
 收藏让登录用户把感兴趣的系列或版本收进「我的收藏」。原型中首页卡片有「收藏」按钮，系列详情、内容详情页各有单个收藏按钮，个人主页的「收藏」页按「系列收藏 / 内容收藏」两个 tab 展示。
 
-收藏对象只有两类：`SERIES`（系列）与 `VERSION`（版本，即原型中的「内容」）。只能收藏已发布对象；草稿不可收藏。取消收藏与收藏都是幂等操作，重复点击不会报错。
+收藏对象只有两类：`SERIES`（系列）与 `VERSION`（版本，即原型中的「内容」）。只能收藏已发布对象：草稿或他人草稿返回 404，取消收藏仍幂等。取消收藏与收藏都是幂等操作，重复点击不会报错。
 
 相关文档：[总览与约定](api-overview.md)、[系列接口](series-api.md)、[版本接口](version-api.md)、[草稿接口](drafts-api.md)。
 
@@ -87,11 +87,9 @@ await fetch(`/api/series/${seriesId}/favorite`, {
         "category": "INSTANT_MESSAGING",
         "platforms": ["WINDOWS", "ANDROID"],
         "iconUrl": "/api/series/系列UUID/icon",
-        "tags": ["聊天", "社交"],
         "versionCount": 24,
         "favoriteCount": 8,
-        "updatedAt": "2026-10-27T08:00:00Z",
-        "status": "PUBLISHED"
+        "updatedAt": "2026-10-27T08:00:00Z"
       }
     }
   ],
@@ -107,7 +105,7 @@ await fetch(`/api/series/${seriesId}/favorite`, {
 ## 权限与可见性
 
 - 收藏、取消收藏要求登录；GET 我的收藏只返回当前登录用户自己的记录。
-- 只能收藏 `PUBLISHED` 对象；草稿对非属主是 404，因此「收藏草稿」表现为 404，不泄露草稿存在性。
+- 只能收藏 `PUBLISHED` 对象；草稿或他人草稿返回 404，不泄露存在性。
 - 收藏数对所有访客可见（卡片与详情页展示），但收藏人列表不公开。
 - 删除系列/版本时，相关 `favorites` 记录在同一事务内删除；收藏页不显示已删除对象。
 
@@ -123,11 +121,10 @@ await fetch(`/api/series/${seriesId}/favorite`, {
 
 ## 实施影响
 
-- 新增写路径 `PUT|DELETE /api/series/{id}/favorite`、`PUT|DELETE /api/versions/{id}/favorite`，需加入 `SecurityConfig` 的显式放行，并把 `PUT`、`DELETE` 加入 CORS 方法白名单。
-- 这两个方法属于新的 HTTP 动词，现有 `BusinessRequestPaths` 只识别 POST 创建路径，必须同步扩展，否则写请求会绕过 Origin/`X-App-Request` 校验。
-- `GET /api/me/favorites` 需在 `SecurityConfig` 中放行为登录可访问；匿名访问返回 401，而不是 404。
-- 系列列表与详情、版本列表与详情的响应需要追加 `favoriteCount` 与 `favoritedByMe`（见 [系列接口](series-api.md)、[版本接口](version-api.md)）；`favoritedByMe` 在带 Cookie 的请求中按当前用户计算，匿名恒为 `false`。
-- 无需新增上传目录；V6 迁移后重启应用即可。
+- P1 已实现 V6 与 5 个接口；写请求由 P0 的 `ApiRequestPolicy` 统一覆盖，不再需要逐条改 `SecurityConfig` 或 `BusinessRequestPaths`。
+- 系列列表/详情、版本列表/详情的响应已追加 `favoriteCount`、`favoritedByMe`；版本另加 `commentCount`。`favoritedByMe` 按当前登录用户计算，匿名恒为 `false`。
+- 带用户上下文的 GET 响应已加 `Cache-Control: no-store` 与 `Vary: Cookie`，避免共享缓存泄露个性化字段。
+- 收藏前校验 `PUBLISHED`（V9 已落地）；删除系列/版本时在同一事务清理收藏。
 
 ## 前端联调示例
 

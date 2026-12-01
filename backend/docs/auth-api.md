@@ -44,13 +44,17 @@ X-App-Request: museum-web
   "user": {
     "id": "6d680949-6726-4885-82cd-4bbf18abfb5e",
     "username": "museum_login_01",
-    "email": "museum@example.com"
+    "email": "museum@example.com",
+    "displayName": "老周",
+    "bio": "记录和分享软件资料。",
+    "avatarUrl": null,
+    "createdAt": "2026-09-01T08:00:00Z"
   },
   "expiresAt": "2026-10-28T02:00:00Z"
 }
 ```
 
-expiresAt 是 UTC 时间示例，实际为签发时间加 30 分钟。email 可能为 null，也不表示已验证。
+expiresAt 是 UTC 时间示例，实际为签发时间加 30 分钟。email 可能为 null，也不表示已验证。displayName、bio、avatarUrl 可能为 null：显示名前端口径为「空则回退 username」，头像为空显示占位图。
 响应包含 Cache-Control: no-store，通过 Set-Cookie 写入 JWT；响应体不包含 JWT。
 
 Cookie 名称为 museum_access_token：HttpOnly、SameSite=Lax、Path=/api、Max-Age=1800、不设置 Domain。
@@ -64,7 +68,7 @@ Cookie 名称为 museum_access_token：HttpOnly、SameSite=Lax、Path=/api、Max
 
 无请求体。只从 Cookie 中提取 JWT，不接受 Authorization Bearer、查询参数或请求体中的 token。
 签名及 claims 校验通过后，按 sub 中的 UUID 查询用户，确认存在且处于 ACTIVE 状态。
-返回 200，响应体包含 user（id、username、email）。资料来自当前数据库，不把 email 或 username 固定在 JWT 中。
+返回 200，响应体包含 user（id、username、email、displayName、bio、avatarUrl、createdAt）。资料来自当前数据库，不把 email、username 或资料字段固定在 JWT 中；displayName/bio 为空白时返回 null，avatarUrl 无头像时为 null。email 仅本人可见。
 响应包含 Cache-Control: no-store，不重新写入 Cookie，不延长 JWT 有效期。
 
 浏览器地址栏访问此 GET 接口时，已登录且 Cookie 有效返回用户资料，未登录返回 401。
@@ -96,9 +100,10 @@ GET 接口不要求 X-App-Request；跨域访问仍需通过 CORS 白名单。
 
 ## 请求防护与前端联调
 
-注册、登录、退出 POST 统一校验 Origin 白名单和 X-App-Request: museum-web。
-该自定义头不是密码；与严格的来源检查、CORS 配合，替代这三个接口的默认 CSRF token 检查。其余请求保留默认 CSRF 保护。
+所有 `/api` 写请求（POST/PUT/PATCH/DELETE）统一校验 Origin 白名单和 `X-App-Request: museum-web`；GET/HEAD 不要求。
+该自定义头不是密码；与严格的来源检查、CORS 配合，替代 `/api` 写请求的默认 CSRF token 检查。非 `/api` 写请求仍保留默认 CSRF 保护。
 白名单沿用 MUSEUM_ALLOWED_ORIGINS（逗号分隔的明确来源）；默认本地 5173、3000、8080 端口。
+JWT 对公开 GET 采用可选认证：无效或过期 Cookie 按匿名处理，不返回 401；受保护端点仍返回 TOKEN_EXPIRED/TOKEN_INVALID/AUTH_INVALID，无 Cookie 返回 AUTH_REQUIRED。
 
 跨域前端请求设置 credentials: include，浏览器自动处理 Set-Cookie；不能在前端读取 Set-Cookie。
 推荐开发代理把 /api 转发到后端。前后端应使用一致的主机名：localhost 配 localhost，127.0.0.1 配 127.0.0.1；不要混用两者，否则 Cookie 和 SameSite 规则可能使凭据无法发送。
@@ -130,5 +135,5 @@ HTTP Client 示例中的 Origin 是模拟请求头，不代表它运行在浏览
 
 ## 验证覆盖
 
-自动测试包含正确/错误密码、账号不存在、Unicode 和空白密码、邮箱不能登录、无凭据、Bearer 不被接受、JWT 过期/篡改/算法/必要字段、用户禁用及删除、重复登录、浏览器 Cookie 退出与旧 JWT 重放、改密码不自动撤销、来源检查、CORS、限速、安全 Cookie 属性、开发密钥重启复用和密钥配置失败。
+自动测试包含正确/错误密码、账号不存在、Unicode 和空白密码、邮箱不能登录、无凭据、Bearer 不被接受、JWT 过期/篡改/算法/必要字段、用户禁用及删除、重复登录、浏览器 Cookie 退出与旧 JWT 重放、改密码不自动撤销、所有 API 写请求的 Origin/X-App-Request/CSRF 防护、公开 GET 的可选认证、CORS、限速、安全 Cookie 属性、开发密钥重启复用和密钥配置失败。
 测试使用独立数据库，不修改已有开发账号。

@@ -1,6 +1,7 @@
 package cn.digitalmemory.museum.version;
 
 import cn.digitalmemory.museum.auth.JwtTokenService;
+import cn.digitalmemory.museum.revision.RevisionRepository;
 import cn.digitalmemory.museum.series.*;
 import cn.digitalmemory.museum.user.*;
 import java.net.URI;
@@ -20,6 +21,7 @@ class VersionTests {
     @Value("${local.server.port}") int port;
     @Autowired VersionRepository versions;
     @Autowired SeriesRepository series;
+    @Autowired RevisionRepository revisions;
     @Autowired UserRepository users;
     @Autowired JwtTokenService tokens;
     @Autowired ObjectMapper json;
@@ -29,7 +31,7 @@ class VersionTests {
     UUID userId;
     @BeforeEach void setup() {
         client = HttpClient.newHttpClient();
-        versions.deleteAll(); series.deleteAll(); users.deleteAll();
+        revisions.deleteAll(); versions.deleteAll(); series.deleteAll(); users.deleteAll();
         var user = users.saveAndFlush(new User("version_tester", "unused-test-hash", null));
         userId = user.getId(); cookie = "museum_access_token=" + tokens.issue(userId).value();
         seriesId = series.saveAndFlush(new SoftwareSeries("QQ", "历史资料", "INSTANT_MESSAGING",
