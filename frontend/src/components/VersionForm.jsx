@@ -43,6 +43,7 @@ export default function VersionForm({ initial, draftId, editId }) {
     caption: "",
     source: "",
     body: "",
+    note: "",
     ...initial,
     screenshots: editId && !demoMode ? [] : initial.screenshots || [],
     editId,
@@ -301,6 +302,18 @@ export default function VersionForm({ initial, draftId, editId }) {
                 {demoMode ? t("versionForm.draftHintDemo") : t("versionForm.bodyLimitReal")}
               </span>
             </div>
+            {editId && !demoMode && (
+              <label className="mt-5 block">
+                {t("versionForm.noteLabel")}
+                <input
+                  className="input mt-2"
+                  maxLength={200}
+                  value={form.note}
+                  onChange={(e) => field("note", e.target.value)}
+                  placeholder={t("versionForm.notePlaceholder")}
+                />
+              </label>
+            )}
           </FormSection>
         </fieldset>
         <ErrorMessage>{error || draft.error}</ErrorMessage>

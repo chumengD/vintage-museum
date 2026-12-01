@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "./AuthContext";
 import { useI18n } from "./I18nContext";
 import { demoMode } from "../lib/features";
+import UserAvatar from "./UserAvatar";
 
 export default function Layout() {
   const { user, openLogin, logout } = useAuth();
@@ -53,10 +54,19 @@ export default function Layout() {
       {user ? (
         <DropdownMenu.Root>
           <DropdownMenu.Trigger
-            className="h-10 w-10 shrink-0 rounded-[2px] border border-ink bg-[#ddd4bf] font-serif text-xl data-[state=open]:bg-ink data-[state=open]:text-card sm:h-11 sm:w-11 sm:text-2xl"
+            className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[2px] border border-ink bg-[#ddd4bf] font-serif text-xl data-[state=open]:bg-ink data-[state=open]:text-card sm:h-11 sm:w-11 sm:text-2xl"
             aria-label={t("nav.accountMenu")}
           >
-            {displayName?.slice(0, 1) || t("brand.seal")}
+            {user.avatarUrl ? (
+              <UserAvatar
+                name={displayName}
+                avatarUrl={user.avatarUrl}
+                fallback={t("brand.seal")}
+                className="h-full w-full border-0"
+              />
+            ) : (
+              displayName?.slice(0, 1) || t("brand.seal")
+            )}
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content
@@ -68,9 +78,13 @@ export default function Layout() {
                 <span className="tracking-widest">{t("nav.accountLabel")}</span>● {t("nav.signedIn")}
               </div>
               <div className="flex items-center gap-3 border-b border-line p-5">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center bg-ink font-serif text-2xl leading-none text-card">
-                  {displayName?.slice(0, 1)}
-                </span>
+                {user.avatarUrl ? (
+                  <UserAvatar name={displayName} avatarUrl={user.avatarUrl} size="md" />
+                ) : (
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center bg-ink font-serif text-2xl leading-none text-card">
+                    {displayName?.slice(0, 1)}
+                  </span>
+                )}
                 <div className="min-w-0">
                   <strong className="block truncate font-serif text-xl">{displayName}</strong>
                   <p className="muted truncate">@{user.handle || "reader"}</p>
@@ -82,7 +96,7 @@ export default function Layout() {
                 ["/series/new", t("nav.createSeries"), FolderPlus],
                 ["/drafts", t("nav.drafts"), FileText],
               ]
-                .filter(([path]) => demoMode || path === "/series/new")
+                .filter(([path]) => demoMode || path === "/profile" || path === "/series/new")
                 .map(([path, title, Icon]) => (
                   <DropdownMenu.Item key={path} asChild>
                     <Link to={path} className="menu-item">

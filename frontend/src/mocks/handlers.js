@@ -1,28 +1,143 @@
 import { http, HttpResponse, delay } from "msw";
 import { freshDatabase, demoUser } from "./data";
 import { readArchive, writeArchive } from "./storage";
+
 let db = (await readArchive().catch(() => null)) || freshDatabase();
 const accounts = new Map([["museum@example.com", "museum-passphrase-2026"]]);
+
 async function passwordDigest(password) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password));
   return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join(
     "",
   );
 }
+
 async function persist() {
   await writeArchive(db);
 }
+
 export async function resetDatabase() {
   db = freshDatabase();
   accounts.clear();
   accounts.set("museum@example.com", "museum-passphrase-2026");
   await persist();
 }
+
 const fail = (message, status = 400) => HttpResponse.json({ message }, { status });
 const uid = () => crypto.randomUUID();
 const today = () => new Date().toISOString().slice(0, 10);
 const guard = () =>
   !db.session || db.session.expiresAt < Date.now() ? fail("请先登录后再操作。", 401) : null;
+
+function buildContributors(versionId) {
+  const version = db.versions.find((v) => v.id === versionId);
+  const map = new Map();
+  const add = (key, entry) => {
+    const existing = map.get(key);
+    if (existing) {
+      existing.editCount += entry.editCount;
+      if (entry.lastEditedAt > existing.lastEditedAt) existing.lastEditedAt = entry.lastEditedAt;
+    } else {
+      map.set(key, { ...entry });
+    }
+  };
+  if (version?.owner === db.profile.id) {
+    add(db.profile.id, {
+      id: db.profile.id,
+      displayName: db.profile.displayName,
+      avatarUrl: db.profile.avatarUrl || null,
+      editCount: 1,
+      lastEditedAt: version.updatedAt || today(),
+    });
+  }
+  for (const r of db.revisions.filter((rev) => rev.versionId === versionId)) {
+    const isSelf = r.authorId === db.profile.id || r.author === db.profile.displayName;
+    add(isSelf ? db.profile.id : r.author, {
+      id: isSelf ? db.profile.id : null,
+      displayName: isSelf ? db.profile.displayName : r.author,
+      avatarUrl: isSelf ? db.profile.avatarUrl || null : null,
+      editCount: 1,
+      lastEditedAt: r.date || today(),
+    });
+  }
+  if (version?.owner !== db.profile.id) {
+    add(db.profile.id, {
+      id: db.profile.id,
+      displayName: db.profile.displayName,
+      avatarUrl: db.profile.avatarUrl || null,
+      editCount: 1,
+      lastEditedAt: version?.updatedAt || "2025-02-18",
+    });
+    for (const [name, edits, editedAt] of [
+      ["林间", 3, "2025-02-18"],
+      ["陈默", 2, "2025-02-16"],
+      ["旧电脑收藏家", 1, "2025-02-15"],
+    ]) {
+      add(name, {
+        id: null,
+        displayName: name,
+        avatarUrl: null,
+        editCount: edits,
+        lastEditedAt: editedAt,
+      });
+    }
+  }
+  const items = [...map.values()].sort(
+    (a, b) => b.editCount - a.editCount || b.lastEditedAt.localeCompare(a.lastEditedAt),
+  );
+  return { items, totalContributors: items.length };
+}
+
+function enrichComment(comment) {
+  const isSelf = comment.authorId === db.profile.id;
+  return {
+    ...comment,
+    author: isSelf ? db.profile.displayName : comment.author,
+    authorId: comment.authorId || null,
+    authorAvatarUrl: isSelf ? db.profile.avatarUrl || null : comment.authorAvatarUrl || null,
+    parentId: comment.parentId || null,
+  };
+}
+
+function buildCommentListing(versionId, sort = "OLDEST", page = 0, size = 20) {
+  const all = db.comments.filter((c) => c.versionId === versionId).map(enrichComment);
+  const roots = all.filter((c) => !c.parentId);
+  const orderedRoots = sort === "NEWEST" ? [...roots].reverse() : roots;
+  const start = page * size;
+  const sliced = orderedRoots.slice(start, start + size).map((root) => {
+    const replies = all.filter((r) => r.parentId === root.id);
+    return {
+      ...root,
+      replyCount: replies.length,
+      replies: replies.slice(0, 20),
+    };
+  });
+  return {
+    items: sliced,
+    page,
+    size,
+    totalElements: roots.length,
+    totalPages: Math.ceil(roots.length / size),
+    totalComments: all.length,
+  };
+}
+
+function userStats() {
+  const entries = db.versions.filter((v) => v.owner === demoUser.id);
+  const series = db.series.filter((s) => s.owner === demoUser.id);
+  const favoriteSeries = db.favorites.filter((k) => k.startsWith("series:")).length;
+  const favoriteVersions = db.favorites.filter((k) => k.startsWith("version:")).length;
+  const comments = db.comments.filter((c) => c.authorId === db.profile.id).length;
+  return {
+    publishedVersions: entries.length,
+    createdSeries: series.length,
+    favoriteSeries,
+    favoriteVersions,
+    comments,
+    edits: entries.length + db.revisions.filter((r) => r.authorId === db.profile.id).length,
+  };
+}
+
 export const authHandlers = [
   http.get("/api/auth/me", () => guard() || HttpResponse.json({ user: db.profile })),
   http.post("/api/auth/login", async ({ request }) => {
@@ -54,10 +169,34 @@ export const authHandlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 ];
+
 export const contentHandlers = [
   http.get("/api/contributors/:id", ({ params }) => {
     if (params.id !== db.profile.id) return fail("未找到该用户主页。", 404);
-    const { id, displayName, handle, bio, location, website, joinedAt } = db.profile;
+    const { id, displayName, handle, bio, location, website, joinedAt, avatarUrl } = db.profile;
+    const entries = db.versions
+      .filter((v) => v.owner === demoUser.id)
+      .map((v) => ({
+        ...v,
+        role: "CREATOR",
+        draft: false,
+        seriesName: db.series.find((s) => s.id === v.seriesId)?.name,
+      }));
+    const series = db.series
+      .filter((s) => s.owner === demoUser.id)
+      .map((s) => ({ ...s, role: "CREATOR", draft: false }));
+    const comments = db.comments
+      .filter((c) => c.authorId === db.profile.id)
+      .map((c) => {
+        const version = db.versions.find((v) => v.id === c.versionId);
+        const parent = version ? db.series.find((s) => s.id === version.seriesId) : null;
+        return {
+          ...enrichComment(c),
+          seriesName: parent?.name || "",
+          versionNumber: version?.number || "",
+          platform: version?.platform || "",
+        };
+      });
     return HttpResponse.json({
       id,
       displayName,
@@ -66,10 +205,17 @@ export const contentHandlers = [
       location,
       website,
       joinedAt,
-      series: db.series.filter((s) => s.owner === demoUser.id),
-      entries: db.versions
-        .filter((v) => v.owner === demoUser.id)
-        .map((v) => ({ ...v, seriesName: db.series.find((s) => s.id === v.seriesId)?.name })),
+      avatarUrl: avatarUrl || null,
+      stats: userStats(),
+      series,
+      entries,
+      entriesTotal: entries.length,
+      entriesTotalPages: 1,
+      seriesTotal: series.length,
+      seriesTotalPages: 1,
+      comments,
+      commentsTotal: comments.length,
+      commentsTotalPages: 1,
     });
   }),
   http.post("/api/auth/password-reset", async ({ request }) => {
@@ -122,17 +268,31 @@ export const contentHandlers = [
     await persist();
     return HttpResponse.json(item, { status: 201 });
   }),
+  http.delete("/api/series/:id", async ({ params }) => {
+    const denied = guard();
+    if (denied) return denied;
+    const exists = db.series.find((s) => s.id === params.id);
+    if (!exists) return fail("未找到该系列。", 404);
+    if (db.versions.some((v) => v.seriesId === params.id))
+      return fail("请先删除该系列下的所有版本。", 409);
+    db.series = db.series.filter((s) => s.id !== params.id);
+    await persist();
+    return new HttpResponse(null, { status: 204 });
+  }),
   http.get("/api/versions/:id", ({ params }) => {
     const item = db.versions.find((x) => x.id === params.id);
-    return item
-      ? HttpResponse.json({
-          ...item,
-          series: db.series.find((s) => s.id === item.seriesId),
-          siblings: db.versions.filter(
-            (v) => v.seriesId === item.seriesId && v.platform === item.platform,
-          ),
-        })
-      : fail("未找到该版本。", 404);
+    if (!item) return fail("未找到该版本。", 404);
+    const contributors = buildContributors(item.id);
+    return HttpResponse.json({
+      ...item,
+      series: db.series.find((s) => s.id === item.seriesId),
+      siblings: db.versions.filter(
+        (v) => v.seriesId === item.seriesId && v.platform === item.platform,
+      ),
+      contributors: contributors.items,
+      totalContributors: contributors.totalContributors,
+      commentCount: db.comments.filter((c) => c.versionId === item.id).length,
+    });
   }),
   http.post("/api/versions", async ({ request }) => {
     const denied = guard();
@@ -173,6 +333,7 @@ export const contentHandlers = [
     db.revisions.unshift({
       id: uid(),
       versionId: params.id,
+      authorId: db.profile.id,
       author: db.profile.displayName,
       date: today(),
       body: db.versions[index].body,
@@ -186,18 +347,23 @@ export const contentHandlers = [
     await persist();
     return HttpResponse.json(db.versions[index]);
   }),
+  http.delete("/api/versions/:id", async ({ params }) => {
+    const denied = guard();
+    if (denied) return denied;
+    const version = db.versions.find((v) => v.id === params.id);
+    if (!version) return fail("版本不存在。", 404);
+    db.versions = db.versions.filter((v) => v.id !== params.id);
+    db.comments = db.comments.filter((c) => c.versionId !== params.id);
+    const series = db.series.find((s) => s.id === version.seriesId);
+    if (series && series.count > 0) series.count--;
+    await persist();
+    return new HttpResponse(null, { status: 204 });
+  }),
   http.get("/api/versions/:id/revisions", ({ params }) =>
     HttpResponse.json(db.revisions.filter((r) => r.versionId === params.id)),
   ),
   http.get("/api/versions/:id/contributors", ({ params }) =>
-    HttpResponse.json([
-      ...new Set([
-        "林间",
-        "陈默",
-        "旧电脑收藏家",
-        ...db.revisions.filter((r) => r.versionId === params.id).map((r) => r.author),
-      ]),
-    ]),
+    HttpResponse.json(buildContributors(params.id)),
   ),
   http.get(
     "/api/favorites",
@@ -233,28 +399,57 @@ export const contentHandlers = [
     await persist();
     return HttpResponse.json({ saved: db.favorites.includes(key) });
   }),
-  http.get(
-    "/api/profile",
-    () =>
-      guard() ||
-      HttpResponse.json({
-        ...db.profile,
-        entries: db.versions
-          .filter((v) => v.owner === demoUser.id)
-          .map((v) => ({ ...v, seriesName: db.series.find((s) => s.id === v.seriesId)?.name })),
-        series: db.series.filter((s) => s.owner === demoUser.id),
-        drafts: db.drafts,
-        savedCount: db.favorites.length,
-      }),
-  ),
+  http.get("/api/profile", () => {
+    const denied = guard();
+    if (denied) return denied;
+    const entries = db.versions
+      .filter((v) => v.owner === demoUser.id)
+      .map((v) => ({
+        ...v,
+        role: "CREATOR",
+        draft: false,
+        seriesName: db.series.find((s) => s.id === v.seriesId)?.name,
+      }));
+    const series = db.series
+      .filter((s) => s.owner === demoUser.id)
+      .map((s) => ({ ...s, role: "CREATOR", draft: false }));
+    return HttpResponse.json({
+      ...db.profile,
+      stats: userStats(),
+      entries,
+      entriesTotal: entries.length,
+      entriesTotalPages: 1,
+      series,
+      seriesTotal: series.length,
+      seriesTotalPages: 1,
+      drafts: db.drafts,
+      draftsTotal: db.drafts.length,
+      savedCount: db.favorites.length,
+    });
+  }),
   http.patch("/api/profile", async ({ request }) => {
     const denied = guard();
     if (denied) return denied;
     const { displayName, bio, location, website } = await request.json();
     if (!displayName?.trim()) return fail("请填写姓名。");
-    db.profile = { ...db.profile, displayName, bio, location, website };
+    db.profile = { ...db.profile, displayName: displayName.trim(), bio, location, website };
     await persist();
     return HttpResponse.json(db.profile);
+  }),
+  http.post("/api/profile/avatar", async ({ request }) => {
+    const denied = guard();
+    if (denied) return denied;
+    const body = await request.json().catch(() => ({}));
+    db.profile = { ...db.profile, avatarUrl: body.url || db.profile.avatarUrl || null };
+    await persist();
+    return HttpResponse.json(db.profile);
+  }),
+  http.delete("/api/profile/avatar", async () => {
+    const denied = guard();
+    if (denied) return denied;
+    db.profile = { ...db.profile, avatarUrl: null };
+    await persist();
+    return new HttpResponse(null, { status: 204 });
   }),
   http.get("/api/drafts", () => guard() || HttpResponse.json(db.drafts)),
   http.get(
@@ -281,24 +476,57 @@ export const contentHandlers = [
     await persist();
     return new HttpResponse(null, { status: 204 });
   }),
-  http.get("/api/versions/:id/comments", ({ params }) =>
-    HttpResponse.json(db.comments.filter((c) => c.versionId === params.id)),
-  ),
+  http.get("/api/versions/:id/comments", ({ params, request }) => {
+    const url = new URL(request.url);
+    const sort = url.searchParams.get("sort") || "OLDEST";
+    const page = Number(url.searchParams.get("page") || "0");
+    const size = Number(url.searchParams.get("size") || "20");
+    return HttpResponse.json(buildCommentListing(params.id, sort, page, size));
+  }),
   http.post("/api/versions/:id/comments", async ({ params, request }) => {
     const denied = guard();
     if (denied) return denied;
-    const { body, parentId } = await request.json();
-    if (!body?.trim()) return fail("请输入评论内容。");
+    const { body, content, parentId } = await request.json();
+    const text = (content ?? body ?? "").trim();
+    if (!text) return fail("请输入评论内容。");
     const item = {
       id: uid(),
       versionId: params.id,
+      authorId: db.profile.id,
       author: db.profile.displayName,
-      body: body.trim(),
-      parentId,
+      authorAvatarUrl: db.profile.avatarUrl || null,
+      body: text,
+      parentId: parentId || null,
       date: today(),
     };
     db.comments.push(item);
     await persist();
     return HttpResponse.json(item, { status: 201 });
+  }),
+  http.get("/api/comments/:id/replies", ({ params, request }) => {
+    const url = new URL(request.url);
+    const page = Number(url.searchParams.get("page") || "0");
+    const size = Number(url.searchParams.get("size") || "20");
+    const replies = db.comments.filter((c) => c.parentId === params.id).map(enrichComment);
+    const start = page * size;
+    return HttpResponse.json({
+      items: replies.slice(start, start + size),
+      page,
+      size,
+      totalElements: replies.length,
+      totalPages: Math.ceil(replies.length / size),
+      totalComments: replies.length,
+    });
+  }),
+  http.delete("/api/comments/:id", async ({ params }) => {
+    const denied = guard();
+    if (denied) return denied;
+    const target = db.comments.find((c) => c.id === params.id);
+    if (!target) return fail("评论不存在。", 404);
+    if (target.authorId && target.authorId !== db.profile.id)
+      return fail("只能删除自己的评论。", 403);
+    db.comments = db.comments.filter((c) => c.id !== params.id && c.parentId !== params.id);
+    await persist();
+    return new HttpResponse(null, { status: 204 });
   }),
 ];

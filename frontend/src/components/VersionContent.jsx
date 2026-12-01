@@ -1,14 +1,36 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import Markdown from "react-markdown";
 import { api } from "../lib/api";
+import { normalizeContributors } from "../lib/backend-api";
 import SeriesIcon from "./SeriesIcon";
 import FavoriteButton from "./FavoriteButton";
 import Modal from "./Modal";
 import BrowserExhibit from "./BrowserExhibit";
 import Comments from "./Comments";
+import UserAvatar from "./UserAvatar";
 import { demoMode } from "../lib/features";
 import { useI18n } from "./I18nContext";
+
+function formatRevisionChange(t, change) {
+  const fieldKey = `versionDetail.revisionField.${change.field}`;
+  const translated = t(fieldKey);
+  const fieldLabel = translated === fieldKey ? change.field : translated;
+  const oldVal = change.oldValue;
+  const newVal = change.newValue;
+  let detail;
+  if (oldVal == null && newVal != null) {
+    detail = t("versionDetail.revisionAdded", { value: newVal });
+  } else if (oldVal != null && newVal == null) {
+    detail = t("versionDetail.revisionCleared", { value: oldVal });
+  } else {
+    detail = t("versionDetail.revisionChanged", {
+      oldValue: oldVal ?? "—",
+      newValue: newVal ?? "—",
+    });
+  }
+  return { fieldLabel, detail };
+}
 
 export default function VersionContent({ version: rawVersion }) {
   const { t, tPlatform, localizeVersion, localizeAuthor, localizeError } = useI18n();
@@ -16,20 +38,54 @@ export default function VersionContent({ version: rawVersion }) {
   const [panel, setPanel] = useState(null);
   const [content, setContent] = useState(null);
   const [error, setError] = useState("");
+  const [fetchedContributors, setFetchedContributors] = useState(null);
+
+  useEffect(() => {
+    if (rawVersion.contributors !== undefined) return;
+    const controller = new AbortController();
+    api(`/versions/${v.id}/contributors`, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setFetchedContributors({ versionId: v.id, ...normalizeContributors(data) });
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [v.id, rawVersion.contributors]);
+
+  const contributorsState =
+    fetchedContributors?.versionId === v.id
+      ? fetchedContributors
+      : rawVersion.contributors !== undefined
+        ? normalizeContributors({
+            items: rawVersion.contributors,
+            totalContributors: rawVersion.totalContributors,
+          })
+        : { items: [], totalContributors: 0 };
+
   const screenshots = v.screenshots || [];
   const s = v.series;
-  const siblings = [...v.siblings].sort((a, b) => a.date.localeCompare(b.date));
+  const siblings = [...(v.siblings || [])].sort((a, b) => a.date.localeCompare(b.date));
   const position = siblings.findIndex((item) => item.id === v.id);
   const previous = siblings[position - 1];
   const next = position >= 0 ? siblings[position + 1] : undefined;
   const platformLabel = tPlatform(v.platform);
+  const contributors = contributorsState.items;
+  const totalContributors = contributorsState.totalContributors || contributors.length;
 
   async function show(type) {
     setPanel(type);
     setContent(null);
     setError("");
     try {
-      setContent(await api(`/versions/${v.id}/${type}`));
+      const data = await api(`/versions/${v.id}/${type}`);
+      if (type === "contributors") {
+        const normalized = normalizeContributors(data);
+        setFetchedContributors({ versionId: v.id, ...normalized });
+        setContent(normalized.items);
+      } else {
+        setContent(data);
+      }
     } catch (e) {
       setError(localizeError(e.message));
     }
@@ -121,12 +177,10 @@ export default function VersionContent({ version: rawVersion }) {
               </a>
             </p>
           )}
-          {demoMode && (
-            <Link to={`/versions/${v.id}/edit`} className="button mt-4">
-              {t("versionDetail.contributeButton")}
-            </Link>
-          )}
-          {demoMode && <p className="muted mt-4">{t("versionDetail.traceableNote")}</p>}
+          <Link to={`/versions/${v.id}/edit`} className="button mt-4">
+            {t("versionDetail.contributeButton")}
+          </Link>
+          <p className="muted mt-4">{t("versionDetail.traceableNote")}</p>
         </article>
         <aside>
           <h2 className="section-title">
@@ -137,27 +191,50 @@ export default function VersionContent({ version: rawVersion }) {
             <p className="text-xs">{t("versionDetail.lastUpdated")}</p>
             <p>{v.updatedAt}</p>
           </div>
-          {demoMode && (
-            <>
-              <div className="border-b border-line py-5">
-                <h3 className="mb-4 text-lg">{t("versionDetail.contributorsHeading")}</h3>
-                <p className="muted mb-5">
-                  {t("versionDetail.contributorsSample")}
-                  <br />
-                  {t("versionDetail.contributorsDesc")}
-                </p>
-                <button className="button" onClick={() => show("contributors")}>
-                  {t("versionDetail.viewContributors")}
-                </button>
-              </div>
-              <div className="border-b border-line py-5">
-                <p className="muted mb-4">{t("versionDetail.revisionsNote")}</p>
-                <button className="button" onClick={() => show("revisions")}>
-                  {t("versionDetail.viewRevisions")}
-                </button>
-              </div>
-            </>
-          )}
+          <div className="border-b border-line py-5">
+            <h3 className="mb-3 text-lg">
+              {totalContributors > 0
+                ? t("versionDetail.contributorsHeadingCount", { count: totalContributors })
+                : t("versionDetail.contributorsHeading")}
+            </h3>
+            {contributors.length > 0 ? (
+              <ul className="mb-4 flex flex-wrap gap-2" aria-label={t("versionDetail.contributorsHeading")}>
+                {contributors.slice(0, 6).map((c) => {
+                  const name = localizeAuthor(c.displayName);
+                  return (
+                    <li key={c.id || c.displayName}>
+                      {c.id ? (
+                        <Link
+                          to={`/contributors/${c.id}`}
+                          className="inline-flex items-center gap-2 border border-line bg-card px-2.5 py-1 text-sm transition-colors hover:border-ink hover:text-vermilion"
+                        >
+                          <UserAvatar name={name} avatarUrl={c.avatarUrl} size="xs" />
+                          <span>{name}</span>
+                        </Link>
+                      ) : (
+                        <span className="inline-flex items-center gap-2 border border-line bg-card px-2.5 py-1 text-sm">
+                          <UserAvatar name={name} avatarUrl={c.avatarUrl} size="xs" />
+                          <span>{name}</span>
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="muted mb-3">{t("versionDetail.contributorsEmpty")}</p>
+            )}
+            <p className="muted mb-4">{t("versionDetail.contributorsDesc")}</p>
+            <button className="button" onClick={() => show("contributors")}>
+              {t("versionDetail.viewContributors")}
+            </button>
+          </div>
+          <div className="border-b border-line py-5">
+            <p className="muted mb-4">{t("versionDetail.revisionsNote")}</p>
+            <button className="button" onClick={() => show("revisions")}>
+              {t("versionDetail.viewRevisions")}
+            </button>
+          </div>
           {(previous || next) && (
             <div className="py-5">
               <p className="eyebrow mb-4">
@@ -183,7 +260,7 @@ export default function VersionContent({ version: rawVersion }) {
           )}
         </aside>
       </div>
-      {demoMode && <Comments versionId={v.id} />}
+      <Comments versionId={v.id} />
       <Modal
         open={!!panel}
         onOpenChange={(open) => {
@@ -208,25 +285,97 @@ export default function VersionContent({ version: rawVersion }) {
           ) : panel === "image" ? (
             <img src={content.url} alt={content.name} className="w-full" />
           ) : panel === "contributors" ? (
-            content.map((name) => (
-              <p key={name} className="border-b border-line py-3">
-                {localizeAuthor(name)}
-              </p>
-            ))
+            content.length ? (
+              <ul className="divide-y divide-line">
+                {content.map((c) => {
+                  const name = localizeAuthor(c.displayName);
+                  return (
+                    <li
+                      key={c.id || c.displayName}
+                      className="flex flex-wrap items-center justify-between gap-3 py-3"
+                    >
+                      <div className="flex items-center gap-3">
+                        <UserAvatar name={name} avatarUrl={c.avatarUrl} size="sm" />
+                        <div>
+                          {c.id ? (
+                            <Link
+                              to={`/contributors/${c.id}`}
+                              onClick={() => setPanel(null)}
+                              className="font-serif text-base hover:text-vermilion"
+                            >
+                              {name} ↗
+                            </Link>
+                          ) : (
+                            <span className="font-serif text-base">{name}</span>
+                          )}
+                          {c.lastEditedAt && (
+                            <p className="text-xs text-muted">
+                              {t("versionDetail.contributorLastEdited", { date: c.lastEditedAt })}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      {c.editCount != null && (
+                        <span className="font-mono text-xs text-muted">
+                          {t("versionDetail.contributorEdits", { count: c.editCount })}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-muted">{t("versionDetail.contributorsEmpty")}</p>
+            )
           ) : content.length ? (
-            content.map((r) => (
-              <details key={r.id} className="border-b border-line py-3">
-                <summary className="cursor-pointer">
-                  {t("versionDetail.revisionSummary", {
-                    date: r.date,
-                    author: localizeAuthor(r.author),
-                  })}
-                </summary>
-                <div className="prose">
-                  <Markdown>{r.body}</Markdown>
-                </div>
-              </details>
-            ))
+            content.map((r) => {
+              const authorName = localizeAuthor(r.author);
+              const hasChanges = Array.isArray(r.changes) && r.changes.length > 0;
+              return (
+                <details key={r.id} className="border-b border-line py-3">
+                  <summary className="cursor-pointer">
+                    {hasChanges
+                      ? t("versionDetail.revisionNoSummary", {
+                          no: r.revisionNo,
+                          date: r.date,
+                          author: authorName,
+                        }) + (r.note ? ` · ${r.note}` : "")
+                      : t("versionDetail.revisionSummary", {
+                          date: r.date,
+                          author: authorName,
+                        })}
+                  </summary>
+                  {hasChanges ? (
+                    <div className="mt-3 space-y-2 pl-3 text-sm">
+                      {r.editorId && (
+                        <p className="text-xs text-muted">
+                          <Link
+                            to={`/contributors/${r.editorId}`}
+                            onClick={() => setPanel(null)}
+                            className="text-link"
+                          >
+                            {authorName} ↗
+                          </Link>
+                        </p>
+                      )}
+                      {r.changes.map((change, idx) => {
+                        const { fieldLabel, detail } = formatRevisionChange(t, change);
+                        return (
+                          <p key={`${change.field}-${idx}`} className="break-words text-xs">
+                            <strong className="mr-2 font-mono">{fieldLabel}</strong>
+                            <span className="text-muted">{detail}</span>
+                          </p>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="prose">
+                      <Markdown>{r.body}</Markdown>
+                    </div>
+                  )}
+                </details>
+              );
+            })
           ) : (
             <p className="text-muted">{t("versionDetail.noRevisions")}</p>
           )}
