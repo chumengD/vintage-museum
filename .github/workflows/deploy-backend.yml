@@ -1,0 +1,124 @@
+name: Deploy Backend
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy-backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+          cache: "maven"
+
+      - name: Build and verify backend JAR
+        working-directory: backend
+        run: mvn -B verify
+
+      - name: Locate packaged JAR
+        id: jar
+        run: |
+          set -euo pipefail
+          JAR_FILE=$(find backend/target -maxdepth 1 -type f -name 'museum-backend-*.jar' ! -name '*.original' ! -name '*-sources.jar' ! -name '*-javadoc.jar')
+          COUNT=$(printf '%s\n' "$JAR_FILE" | sed '/^$/d' | wc -l)
+          if [ "$COUNT" -ne 1 ]; then
+            echo "Expected exactly 1 packaged JAR, found $COUNT: $JAR_FILE" >&2
+            exit 1
+          fi
+          echo "path=$JAR_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Configure SSH for deployment
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          PORT="${DEPLOY_PORT:-22}"
+          if [ -n "${DEPLOY_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$DEPLOY_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "$PORT" -H "$DEPLOY_HOST" > ~/.ssh/known_hosts
+          fi
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Upload JAR to server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          JAR_PATH: ${{ steps.jar.outputs.path }}
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          scp -i ~/.ssh/deploy_key -P "$PORT" \
+            -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes \
+            "$JAR_PATH" \
+            "${DEPLOY_USER}@${DEPLOY_HOST}:/opt/vintage-museum/backend/museum-backend.jar.new"
+
+      - name: Activate JAR, restart service, and run health check
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          ssh -i ~/.ssh/deploy_key -p "$PORT" \
+            -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=yes \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s <<'EOF'
+          set -euo pipefail
+          cd /opt/vintage-museum/backend
+          if [ -f museum-backend.jar ]; then
+            cp -f museum-backend.jar museum-backend.jar.bak
+          fi
+          chmod 0644 museum-backend.jar.new
+          mv -f museum-backend.jar.new museum-backend.jar
+
+          if [ "$(sudo /usr/bin/systemctl is-active vintage-museum-backend || true)" = "active" ]; then
+            sudo /usr/bin/systemctl restart vintage-museum-backend
+          else
+            sudo /usr/bin/systemctl enable --now vintage-museum-backend
+          fi
+
+          for i in $(seq 1 30); do
+            if curl -sf --max-time 3 http://127.0.0.1:8080/api/series >/dev/null; then
+              echo "Backend health check passed on attempt ${i}"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "Backend health check failed after 60s. Recent logs:" >&2
+          sudo /usr/bin/journalctl -u vintage-museum-backend -n 50 --no-pager >&2 || true
+          exit 1
+          EOF
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -rf ~/.ssh/deploy_key ~/.ssh/known_hosts
