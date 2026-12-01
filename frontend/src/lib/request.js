@@ -1,4 +1,7 @@
+import { getLocale, translate } from "./i18n";
+
 export async function request(path, options = {}) {
+  const locale = getLocale();
   const multipart = options.body instanceof FormData;
   let response;
   try {
@@ -14,24 +17,16 @@ export async function request(path, options = {}) {
     });
   } catch (error) {
     if (error.name === "AbortError") throw error;
-    throw new Error("无法连接服务，请确认后端已启动后重试。", { cause: error });
+    throw new Error(translate(locale, "error.network"), { cause: error });
   }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     const fields = Object.values(data.fieldErrors || {});
+    const statusKey = [401, 403, 409, 429, 500, 502].includes(response.status)
+      ? `error.${response.status}`
+      : "error.generic";
     const error = new Error(
-      fields.length
-        ? fields.join("；")
-        : data.message ||
-            {
-              401: "请先登录后再操作。",
-              403: "请求未被允许，请检查后端允许的站点地址。",
-              409: "该记录已存在。",
-              429: "请求过于频繁，请稍后重试。",
-              500: "服务暂时不可用，请确认后端已启动后重试。",
-              502: "无法连接后端服务，请确认后端已启动。",
-            }[response.status] ||
-            "请求失败，请稍后重试。",
+      fields.length ? fields.join("；") : data.message || translate(locale, statusKey),
     );
     error.status = response.status;
     error.code = data.code;

@@ -1,17 +1,21 @@
 import { useId, useState } from "react";
 import { ImagePlus } from "lucide-react";
 import { demoMode } from "../lib/features";
+import { useI18n } from "./I18nContext";
+
 export default function ImageUpload({ label, value = [], onChange, multiple = false }) {
+  const { t } = useI18n();
   const id = useId();
   const [error, setError] = useState("");
   const maxMB = demoMode ? 10 : multiple ? 5 : 2;
   const types = demoMode ? ["image/png", "image/jpeg", "image/webp"] : ["image/png", "image/jpeg"];
   const formats = demoMode ? "PNG / JPG / WEBP" : "PNG / JPG";
+
   async function read(files) {
     setError("");
     const list = Array.from(files);
     if (list.some((f) => !types.includes(f.type) || f.size > maxMB * 1024 * 1024)) {
-      setError(`仅支持 ${formats}，每张不超过 ${maxMB} MB。`);
+      setError(t("imageUpload.errorFormat", { formats, maxMB }));
       return;
     }
     try {
@@ -28,9 +32,10 @@ export default function ImageUpload({ label, value = [], onChange, multiple = fa
       );
       onChange(multiple ? [...value, ...images] : images.slice(0, 1));
     } catch {
-      setError("图片读取失败，请重新选择。");
+      setError(t("imageUpload.errorRead"));
     }
   }
+
   return (
     <div>
       <label htmlFor={id} className="mb-3 block">
@@ -49,13 +54,13 @@ export default function ImageUpload({ label, value = [], onChange, multiple = fa
           className="flex min-h-32 cursor-pointer flex-col items-center justify-center gap-3 p-5 text-center hover:bg-wash"
         >
           <ImagePlus size={26} className="text-muted" />
-          <span>{multiple ? "拖放截图至此，或点击上传" : "上传图标"}</span>
+          <span>{multiple ? t("imageUpload.dropMultiple") : t("imageUpload.uploadIcon")}</span>
           <span className="text-xs text-muted">
-            {formats} · 每张不超过 {maxMB} MB
+            {t("imageUpload.sizeLimit", { formats, maxMB })}
           </span>
           {!demoMode && (
             <span className="text-xs text-muted">
-              {multiple ? "宽高不超过 8192 像素，总像素不超过 2000 万" : "宽高不超过 2048 像素"}
+              {multiple ? t("imageUpload.dimMultiple") : t("imageUpload.dimSingle")}
             </span>
           )}
         </label>
@@ -83,7 +88,7 @@ export default function ImageUpload({ label, value = [], onChange, multiple = fa
               <button
                 type="button"
                 className="absolute right-0 top-0 bg-ink px-2 text-card"
-                aria-label={`移除 ${img.name}`}
+                aria-label={t("imageUpload.removeAria", { name: img.name })}
                 onClick={() => onChange(value.filter((_, n) => n !== i))}
               >
                 ×

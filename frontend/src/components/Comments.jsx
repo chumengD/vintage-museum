@@ -1,22 +1,27 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useResource } from "../lib/useResource";
 import { api } from "../lib/api";
 import { useAuth } from "./AuthContext";
+import { useI18n } from "./I18nContext";
 import { ErrorMessage, ResourceState, Empty } from "./Feedback";
+
 export default function Comments({ versionId }) {
+  const { t, localizeComment, localizeError } = useI18n();
   const resource = useResource(`/versions/${versionId}/comments`);
   const { requireAuth } = useAuth();
+  const inputRef = useRef(null);
   const [body, setBody] = useState("");
   const [reply, setReply] = useState(null);
   const [expanded, setExpanded] = useState([]);
   const [limit, setLimit] = useState(3);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
   async function submit(e) {
     e.preventDefault();
     if (!requireAuth()) return;
     if (!body.trim()) {
-      setError("请输入评论内容。");
+      setError(t("comments.emptyError"));
       return;
     }
     setBusy(true);
@@ -31,50 +36,54 @@ export default function Comments({ versionId }) {
       setBody("");
       resource.reload();
     } catch (e) {
-      setError(e.message);
+      setError(localizeError(e.message));
     } finally {
       setBusy(false);
     }
   }
-  const items = resource.data || [];
+
+  const items = (resource.data || []).map(localizeComment);
   const roots = items.filter((c) => !c.parentId);
+
   return (
     <section className="mt-10">
       <h2 className="section-title">
-        <span className="eyebrow">03</span>围绕这个版本的讨论 · {items.length}
+        <span className="eyebrow">03</span>
+        {t("comments.heading", { count: items.length })}
       </h2>
       <form onSubmit={submit} className="mb-6 border border-line p-4">
         {reply && (
           <p className="mb-2 text-vermilion">
-            回复 {reply.author}
+            {t("comments.replyingTo", { author: reply.author })}
             <button type="button" className="ml-4 underline" onClick={() => setReply(null)}>
-              取消回复
+              {t("comments.cancelReply")}
             </button>
           </p>
         )}
         <textarea
-          aria-label="评论内容"
+          ref={inputRef}
+          aria-label={t("comments.ariaLabel")}
           className="min-h-20 w-full resize-y bg-transparent p-1 placeholder:text-muted"
           maxLength={3000}
-          placeholder="留下你的使用记忆，或提供可核实的资料…"
+          placeholder={t("comments.placeholder")}
           value={body}
           onChange={(e) => setBody(e.target.value)}
         />
         <ErrorMessage>{error}</ErrorMessage>
         <div className="text-right">
           <button className="button button-dark" disabled={busy}>
-            {busy ? "正在发表…" : "发表评论"}
+            {busy ? t("comments.submitting") : t("comments.submit")}
           </button>
         </div>
       </form>
       <ResourceState resource={resource}>
-        {roots.length === 0 && <Empty>这里还很安静，来分享第一段使用记忆。</Empty>}
+        {roots.length === 0 && <Empty>{t("comments.empty")}</Empty>}
         {roots.slice(0, limit).map((c) => {
           const replies = items.filter((r) => r.parentId === c.id);
           return (
             <article key={c.id} className="border-b border-line py-6">
               <p className="mb-3 text-xs text-muted">
-                {c.author}　 ·　 {c.date}
+                {c.author} · {c.date}
               </p>
               <p className="whitespace-pre-wrap break-words">{c.body}</p>
               <div className="mt-3 flex gap-4 text-xs text-vermilion">
@@ -82,11 +91,11 @@ export default function Comments({ versionId }) {
                   onClick={() => {
                     if (requireAuth()) {
                       setReply(c);
-                      document.querySelector('textarea[aria-label="评论内容"]')?.focus();
+                      inputRef.current?.focus();
                     }
                   }}
                 >
-                  回复
+                  {t("comments.reply")}
                 </button>
                 <button
                   onClick={() =>
@@ -97,7 +106,8 @@ export default function Comments({ versionId }) {
                     )
                   }
                 >
-                  {expanded.includes(c.id) ? "收起回复" : "查看回复"} · {replies.length}
+                  {expanded.includes(c.id) ? t("comments.hideReplies") : t("comments.showReplies")}{" "}
+                  · {replies.length}
                 </button>
               </div>
               {expanded.includes(c.id) && (
@@ -112,7 +122,7 @@ export default function Comments({ versionId }) {
                       </div>
                     ))
                   ) : (
-                    <p className="muted">暂无回复。</p>
+                    <p className="muted">{t("comments.noReplies")}</p>
                   )}
                 </div>
               )}
@@ -121,7 +131,7 @@ export default function Comments({ versionId }) {
         })}
         {roots.length > limit && (
           <button className="button mt-5" onClick={() => setLimit(limit + 3)}>
-            加载更多讨论 ↓
+            {t("comments.loadMore")}
           </button>
         )}
       </ResourceState>

@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { test, expect } from "@playwright/test";
 
-test("real backend: register, login, create, upload with retry, reload and logout", async ({
+test("real backend: register, create and edit a version, upload with retry and reload", async ({
   page,
 }) => {
   const suffix = Date.now().toString(36);
@@ -51,12 +51,14 @@ test("real backend: register, login, create, upload with retry, reload and logou
     .setInputFiles([png, { ...png, name: "second.png" }]);
   await page.getByLabel("截图说明（可选）", { exact: true }).fill("测试截图");
   let creates = 0;
+  let edits = 0;
   let uploads = 0;
   page.on("request", (request) => {
     if (request.method() === "POST" && /\/series\/[^/]+\/versions$/.test(request.url())) creates++;
+    if (request.method() === "PATCH" && /\/versions\/[^/]+$/.test(request.url())) edits++;
   });
   await page.route("**/api/versions/*/screenshots", async (route) => {
-    if (route.request().method() === "POST" && ++uploads === 2) {
+    if (route.request().method() === "POST" && [2, 4].includes(++uploads)) {
       await route.fulfill({
         status: 503,
         contentType: "application/json",
@@ -79,12 +81,31 @@ test("real backend: register, login, create, upload with retry, reload and logou
       .locator("figure img")
       .evaluateAll((images) => images.every((image) => image.complete && image.naturalWidth > 0)),
   ).toBe(true);
-  await page.getByText("补充版本截图", { exact: true }).click();
-  await page.getByLabel("补充截图", { exact: true }).setInputFiles(png);
-  await page.getByRole("button", { name: "上传截图", exact: true }).click();
+  await expect(page.getByText("补充版本截图", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "编辑版本资料" }).click();
+  await expect(page.getByRole("heading", { name: "编辑版本", exact: true })).toBeVisible();
+  await expect(page.getByLabel("版本号 *", { exact: true })).toHaveValue("1.0");
+  await expect(page.getByRole("textbox", { name: "正文", exact: true })).toHaveValue(
+    "## 联调正文\n\n发布日期未知，验证空日期。",
+  );
+  await page.getByLabel("版本号 *", { exact: true }).fill("1.0.1");
+  await page.getByLabel(/发布日期/).fill("2001-05-01");
+  await page.getByRole("textbox", { name: "正文", exact: true }).fill("## 修订后的正文");
+  await page.getByLabel("新增截图", { exact: true }).setInputFiles(png);
+  await page.getByRole("button", { name: "保存修改 →" }).click();
+  await expect(page.getByRole("alert")).toContainText("版本修改已保存，已上传 0/1 张截图");
+  await page.getByRole("button", { name: "重试剩余截图 →" }).click();
+  await expect(page.getByRole("heading", { name: `${name} 1.0.1`, exact: true })).toBeVisible();
+  expect(page.url()).toBe(versionUrl);
+  expect(creates).toBe(1);
+  expect(edits).toBe(1);
+  expect(uploads).toBe(5);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "修订后的正文" })).toBeVisible();
+  await expect(page.getByText(/2001-05-01 发布/)).toBeVisible();
   await expect(page.getByRole("button", { name: /放大截图/ })).toHaveCount(3);
   await page.goto(seriesUrl);
-  await expect(page.getByRole("link", { name: /1.0.*发布时间：待考证/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /1\.0\.1.*发布时间：2001\.05\.01/ })).toBeVisible();
   await page.goto("/");
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "账号菜单" }).click();

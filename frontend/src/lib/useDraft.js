@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { api } from "./api";
+import { useI18n } from "../components/I18nContext";
+
 export function useDraft(type, initialId) {
+  const { t, localizeError } = useI18n();
   const [draftId, setDraftId] = useState(initialId);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
   async function save(data) {
     setBusy(true);
     setError("");
@@ -16,19 +20,21 @@ export function useDraft(type, initialId) {
           id: draftId,
           type,
           data,
-          title: data.name || data.number || "未命名草稿",
+          title: data.name || data.number || t("drafts.untitled"),
         },
       });
       setDraftId(draft.id);
-      setMessage("草稿已保存，可在「我的草稿」继续编辑。");
+      setMessage(t("drafts.savedMessage"));
     } catch (e) {
-      setError(e.message);
+      setError(localizeError(e.message));
     } finally {
       setBusy(false);
     }
   }
+
   async function remove() {
     if (draftId) await api(`/drafts/${draftId}`, { method: "DELETE" });
   }
+
   return { save, remove, message, error, busy };
 }
