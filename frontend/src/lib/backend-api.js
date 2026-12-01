@@ -1,4 +1,5 @@
 import { request } from "./request";
+import { getLocale, translate } from "./i18n";
 
 export const categoryCodes = {
   网络浏览: "BROWSER",
@@ -84,7 +85,7 @@ async function listSeries(options) {
 }
 export async function imageBlob(image) {
   if (!/^data:image\/(png|jpeg);base64,/.test(image.url))
-    throw new Error("请选择 PNG 或 JPG 图片。");
+    throw new Error(translate(getLocale(), "error.invalidImage"));
   const [header, encoded] = image.url.split(",");
   return new Blob([Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0))], {
     type: header.slice(5, header.indexOf(";")),
@@ -139,20 +140,22 @@ export async function backendApi(path, options = {}) {
     ]);
     return seriesView(series, versions);
   }
-  if (path === "/versions" && method === "POST") {
+  const versionMatch = path.match(/^\/versions\/([^/]+)$/);
+  const creatingVersion = path === "/versions" && method === "POST";
+  if (creatingVersion || (versionMatch && method === "PATCH")) {
     const form = options.body;
-    const data = await request(`/series/${form.seriesId}/versions`, {
-      method,
+    const data = await request(creatingVersion ? `/series/${form.seriesId}/versions` : path, {
+      ...options,
       body: {
         versionNumber: form.number,
         platform: platformCodes[form.platform],
         releaseDate: form.date || null,
         description: form.body || null,
+        expectedUpdatedAt: method === "PATCH" ? form.expectedUpdatedAt : undefined,
       },
     });
     return versionView(data.version);
   }
-  const versionMatch = path.match(/^\/versions\/([^/]+)$/);
   if (versionMatch && method === "GET") {
     const data = await request(path, options);
     const [siblings, screenshots] = await Promise.all([
@@ -161,6 +164,7 @@ export async function backendApi(path, options = {}) {
     ]);
     return {
       ...versionView(data.version),
+      expectedUpdatedAt: data.version.updatedAt,
       series: {
         ...data.series,
         iconImage: data.series.iconUrl,
@@ -170,10 +174,10 @@ export async function backendApi(path, options = {}) {
       screenshots: screenshots.map((s) => ({
         ...s,
         url: s.imageUrl,
-        name: s.caption || "版本截图",
+        name: s.caption || translate(getLocale(), "versionDetail.defaultScreenshotName"),
       })),
     };
   }
   // Missing endpoints are documented in docs/backend-integration.md and have no UI entry.
-  throw Object.assign(new Error("当前操作不可用。"), { status: 501 });
+  throw Object.assign(new Error(translate(getLocale(), "error.unavailable")), { status: 501 });
 }

@@ -14,9 +14,10 @@ test("all designed pages fit the viewport and account workflows are usable", asy
     ["/series", "series", "浏览全部系列"],
     ["/series/firefox", "chain", "Mozilla Firefox"],
     ["/versions/firefox-3.6", "version", "Firefox 3.6"],
+    ["/help", "help", "关于软件时光馆"],
     ["/favorites", "favorites", "我的收藏"],
     ["/profile", "profile", "林行舟"],
-    ["/series/new", "create", /创建一个系列/],
+    ["/series/new", "create", "创建软件系列"],
     ["/publish?series=firefox", "publish", "发布版本"],
   ]) {
     await page.goto(route);

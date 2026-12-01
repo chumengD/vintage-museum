@@ -152,6 +152,38 @@ describe("Spring Boot API contract", () => {
     ).toBe("v1");
   });
 
+  it("patches supported version fields and preserves the full concurrency timestamp", async () => {
+    const updatedAt = "2026-11-17T01:02:03.123456Z";
+    server.use(
+      http.get("/api/versions/v1", () =>
+        HttpResponse.json({ version: { ...version, updatedAt }, series }),
+      ),
+      http.get("/api/series/s1/versions", () => listing([version])),
+      http.get("/api/versions/v1/screenshots", () => listing([])),
+      http.patch("/api/versions/v1", async ({ request }) => {
+        expect(await request.json()).toEqual({
+          versionNumber: "1.1",
+          platform: "MACOS",
+          releaseDate: null,
+          description: null,
+          expectedUpdatedAt: updatedAt,
+        });
+        return HttpResponse.json({
+          version: { ...version, versionNumber: "1.1", platform: "MACOS", description: null },
+          revision: { revisionNo: 2 },
+        });
+      }),
+    );
+    const detail = await backendApi("/versions/v1");
+    expect(detail.updatedAt).toBe("2026-11-17");
+    await expect(
+      backendApi("/versions/v1", {
+        method: "PATCH",
+        body: { ...detail, number: "1.1", platform: "macOS", date: "", body: "" },
+      }),
+    ).resolves.toMatchObject({ id: "v1", number: "1.1", platform: "macOS", date: "", body: "" });
+  });
+
   it("uploads screenshots as files and loads paginated images and same-platform siblings", async () => {
     server.use(
       http.get("/api/versions/v1", () => HttpResponse.json({ version, series })),

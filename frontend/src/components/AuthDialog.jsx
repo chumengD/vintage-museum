@@ -5,10 +5,13 @@ import Modal from "./Modal";
 import TodayDate from "./TodayDate";
 import { ErrorMessage } from "./Feedback";
 import { useAuth } from "./AuthContext";
+import { useI18n } from "./I18nContext";
 import { api } from "../lib/api";
 import { demoMode } from "../lib/features";
+
 export default function AuthDialog({ open, onOpenChange }) {
   const { setUser } = useAuth();
+  const { t, localizeError } = useI18n();
   const [tab, setTab] = useState("login");
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
@@ -18,11 +21,13 @@ export default function AuthDialog({ open, onOpenChange }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+
   function switchTab(value) {
     setTab(value);
     setError("");
     setMessage("");
   }
+
   async function submit(e) {
     e.preventDefault();
     setError("");
@@ -34,7 +39,7 @@ export default function AuthDialog({ open, onOpenChange }) {
           method: "POST",
           body: { email },
         });
-        setMessage(data.message);
+        setMessage(localizeError(data.message));
       } else if (tab === "register") {
         await api("/auth/register", {
           method: "POST",
@@ -43,9 +48,7 @@ export default function AuthDialog({ open, onOpenChange }) {
             : { username, password, ...(email.trim() ? { email: email.trim() } : {}) },
         });
         setTab("login");
-        setMessage(
-          demoMode ? "注册成功，请使用邮箱和密码登录。" : "注册成功，请使用用户名和密码登录。",
-        );
+        setMessage(demoMode ? t("auth.registeredDemo") : t("auth.registeredReal"));
       } else {
         const data = await api("/auth/login", {
           method: "POST",
@@ -56,41 +59,48 @@ export default function AuthDialog({ open, onOpenChange }) {
         onOpenChange(false);
       }
     } catch (e) {
-      setError(e.message);
+      setError(localizeError(e.message));
     } finally {
       setBusy(false);
     }
   }
+
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="账号" widthClassName="max-w-[800px]" className="flex h-[min(640px,85dvh)] flex-col">
-      <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[30%_1fr]">
-        <aside className="hidden flex-col justify-between border-r border-line bg-wash p-6 md:flex">
+    <Modal
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("auth.modalTitle")}
+      widthClassName="max-w-[800px]"
+      className="flex h-[min(640px,85dvh)] flex-col"
+    >
+      <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[34%_1fr]">
+        <aside className="hidden flex-col justify-between border-r border-line bg-wash p-5 md:flex">
           <div>
-            <p className="eyebrow text-muted">账号 / ACCOUNT</p>
+            <p className="eyebrow text-muted">{t("nav.accountLabel")}</p>
             <TodayDate />
-            <p className="mt-4 leading-8 text-muted">
-              这里保存的不只是软件，
+            <p className="mt-3 leading-7 text-muted">
+              {t("auth.asideLine1")}
               <br />
-              也是曾经使用它们的我们。
+              {t("auth.asideLine2")}
             </p>
           </div>
-          <div className="my-6">
-            <h3 className="mb-4 text-xl">登录后</h3>
-            {["收藏你的数字记忆", "补充版本与使用记录", "与同好共同维护馆藏"].map((s) => (
-              <p key={s} className="my-3 flex items-center gap-2 text-muted">
-                <Check size={16} />
+          <div className="my-4">
+            <h3 className="mb-3 text-xl">{t("auth.afterLogin")}</h3>
+            {[t("auth.benefit1"), t("auth.benefit2"), t("auth.benefit3")].map((s) => (
+              <p key={s} className="my-2.5 flex items-center gap-2 text-sm text-muted">
+                <Check size={15} className="shrink-0" />
                 {s}
               </p>
             ))}
           </div>
-          <p className="muted">随时登录，继续记录。</p>
+          <p className="muted">{t("auth.asideFooter")}</p>
         </aside>
         <div className="p-5 md:p-6">
           <Tabs.Root value={tab} onValueChange={switchTab}>
-            <Tabs.List className="mb-5 flex gap-6 border-b border-line" aria-label="登录方式">
+            <Tabs.List className="mb-5 flex gap-6 border-b border-line" aria-label={t("auth.tabsAria")}>
               {[
-                ["login", "登录"],
-                ["register", "注册"],
+                ["login", t("auth.tabLogin")],
+                ["register", t("auth.tabRegister")],
               ].map(([value, label]) => (
                 <Tabs.Trigger
                   key={value}
@@ -105,7 +115,7 @@ export default function AuthDialog({ open, onOpenChange }) {
               <form onSubmit={submit}>
                 {!demoMode && (
                   <label className="mb-4 block">
-                    <span className="mb-2 block">用户名</span>
+                    <span className="mb-2 block">{t("auth.username")}</span>
                     <input
                       className="input"
                       autoComplete="username"
@@ -115,7 +125,7 @@ export default function AuthDialog({ open, onOpenChange }) {
                       pattern="[A-Za-z0-9_]{2,32}"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
-                      placeholder="2–32 位字母、数字或下划线"
+                      placeholder={t("auth.usernamePlaceholder")}
                     />
                   </label>
                 )}
@@ -123,7 +133,7 @@ export default function AuthDialog({ open, onOpenChange }) {
                   <label className="mb-4 block">
                     <span className="mb-2 block">
                       <span className="mr-3 font-mono text-vermilion">01</span>
-                      {demoMode ? "邮箱地址" : "邮箱地址（可选）"}
+                      {demoMode ? t("auth.email") : t("auth.emailOptional")}
                     </span>
                     <input
                       className="input"
@@ -141,7 +151,7 @@ export default function AuthDialog({ open, onOpenChange }) {
                   <label className="mb-5 block">
                     <span className="mb-2 block">
                       <span className="mr-3 font-mono text-vermilion">02</span>
-                      {tab === "register" ? "设置密码" : "登录密码"}
+                      {tab === "register" ? t("auth.passwordSet") : t("auth.passwordLogin")}
                     </span>
                     <span className="relative block">
                       <input
@@ -155,15 +165,15 @@ export default function AuthDialog({ open, onOpenChange }) {
                         placeholder={
                           tab === "register"
                             ? demoMode
-                              ? "至少 8 位密码"
-                              : "4–64 个字符"
-                            : "请输入你的密码"
+                              ? t("auth.passwordMinDemo")
+                              : t("auth.passwordMinReal")
+                            : t("auth.passwordPlaceholder")
                         }
                       />
                       <button
                         className="absolute right-3 top-3 p-1 text-muted"
                         type="button"
-                        aria-label={visible ? "隐藏密码" : "显示密码"}
+                        aria-label={visible ? t("auth.hidePassword") : t("auth.showPassword")}
                         onClick={() => setVisible(!visible)}
                       >
                         {visible ? <Eye size={20} /> : <EyeOff size={20} />}
@@ -178,25 +188,21 @@ export default function AuthDialog({ open, onOpenChange }) {
                         checked={remember}
                         onCheckedChange={setRemember}
                         className="h-5 w-5 border border-muted"
-                        aria-label="记住登录状态"
+                        aria-label={t("auth.rememberMe")}
                       >
                         <Checkbox.Indicator>
                           <Check size={18} />
                         </Checkbox.Indicator>
                       </Checkbox.Root>
-                      记住登录状态
+                      {t("auth.rememberMe")}
                     </label>
                     <button type="button" className="text-link" onClick={() => switchTab("reset")}>
-                      忘记密码？
+                      {t("auth.forgotPassword")}
                     </button>
                   </div>
                 )}
-                {demoMode && remember && (
-                  <p className="muted mb-3">登录状态由服务器 Cookie 管理，目前有效期为 2 小时。</p>
-                )}
-                {!demoMode && (
-                  <p className="muted mb-4">使用用户名登录，登录状态有效期为 30 分钟。</p>
-                )}
+                {demoMode && remember && <p className="muted mb-3">{t("auth.sessionDemo")}</p>}
+                {!demoMode && <p className="muted mb-4">{t("auth.sessionReal")}</p>}
                 <ErrorMessage>{error}</ErrorMessage>
                 {message && (
                   <p role="status" className="mb-4 text-vermilion">
@@ -209,29 +215,29 @@ export default function AuthDialog({ open, onOpenChange }) {
                   type="submit"
                 >
                   {busy
-                    ? "请稍候…"
+                    ? t("auth.wait")
                     : tab === "login"
-                      ? "登录账号"
+                      ? t("auth.submitLogin")
                       : tab === "register"
-                        ? "注册账号"
-                        : "申请找回密码"}
+                        ? t("auth.submitRegister")
+                        : t("auth.submitReset")}
                   <ArrowRight size={20} />
                 </button>
                 <p className="mt-5 text-center text-muted">
-                  {tab === "login" ? "还没有账号？" : "已有账号？"}{" "}
+                  {tab === "login" ? t("auth.noAccount") : t("auth.hasAccount")}{" "}
                   <button
                     type="button"
                     className="text-link ml-2"
                     onClick={() => switchTab(tab === "login" ? "register" : "login")}
                   >
-                    {tab === "login" ? "免费注册 ↗" : "返回登录 ↗"}
+                    {tab === "login" ? t("auth.goRegister") : t("auth.goLogin")}
                   </button>
                 </p>
                 {demoMode && (
                   <p className="mt-6 break-all border-t border-line pt-4 font-mono text-xs text-muted">
-                    演示账号：museum@example.com
+                    {t("auth.demoAccount")}
                     <br />
-                    密码：museum-passphrase-2026
+                    {t("auth.demoPassword")}
                   </p>
                 )}
               </form>

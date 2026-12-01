@@ -1,6 +1,6 @@
-# 旧时博物馆前端
+# 软件时光馆（Software Time Gallery）前端
 
-React + Vite + Tailwind CSS 4；Radix UI 交互组件，React DayPicker 日历，react-markdown 正文。
+React + Vite + Tailwind CSS 4；Radix UI 交互组件，React DayPicker 日历，react-markdown 正文；支持右上角一键中英双语切换与帮助页（`/help`）。
 
 ## 启动真实前后端
 
@@ -38,6 +38,7 @@ VITE_ENABLE_MOCKS=false
 `src/pages/` 放页面，`src/components/` 放组件。`src/lib/request.js` 处理 HTTP、Cookie、multipart、错误和登录失效；`src/lib/backend-api.js` 转换真实后端字段、枚举和分页；`src/mocks/` 仅用于演示。
 
 - `/`、`/series`：首页与目录，支持本地搜索、分类、首字母、排序和分页。
+- `/help`：帮助与本馆说明页，介绍软件时光馆（Software Time Gallery）作为收集与怀念软件各版本信息与回忆的 UGC 平台定位与共创指南。
 - `/series/:id`、`/versions/:id`：系列版本链、版本详情与截图。
 - `/series/new`、`/publish?series=系列ID`：创建系列、发布版本。
 - `/favorites`、`/profile`、`/contributors/:id`、`/drafts`、`/versions/:id/edit`：当前只在演示模式提供完整交互。

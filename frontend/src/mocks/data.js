@@ -178,10 +178,10 @@ export function freshDatabase() {
       {
         id: "draft-notes",
         type: "series",
-        title: "旧时博物馆 · 平台筛选交互说明",
+        title: "软件时光馆 · 平台筛选交互说明",
         updatedAt: "2025-06-12",
         data: {
-          name: "旧时博物馆 · 平台筛选交互说明",
+          name: "软件时光馆 · 平台筛选交互说明",
           tags: "软件记忆",
           description: "记录不同平台中的软件界面。",
           category: "系统工具",

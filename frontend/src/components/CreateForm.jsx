@@ -11,7 +11,11 @@ import SelectField from "./SelectField";
 import ImageUpload from "./ImageUpload";
 import Modal from "./Modal";
 import { ErrorMessage } from "./Feedback";
+import { RetroQuoteCard } from "./ArchiveOrnaments";
+import { useI18n } from "./I18nContext";
+
 export default function CreateForm({ initial = {}, draftId }) {
+  const { t, tCategory, tPlatform, localizeError } = useI18n();
   const navigate = useNavigate();
   const [form, setForm] = useState({
     name: "",
@@ -28,15 +32,16 @@ export default function CreateForm({ initial = {}, draftId }) {
   const [busy, setBusy] = useState(false);
   const draft = useDraft("series", draftId);
   const field = (name, value) => setForm((f) => ({ ...f, [name]: value }));
+
   async function submit(e) {
     e.preventDefault();
     setError("");
     if (!form.name.trim() || !form.category || !form.platforms.length) {
-      setError("请填写系列名称、软件分类，并选择至少一个适用平台。");
+      setError(t("createSeries.validationBasic"));
       return;
     }
     if (!demoMode && (!form.description.trim() || form.description.trim().length > 1000)) {
-      setError("请填写系列介绍，长度为 1–1000 字。");
+      setError(t("createSeries.validationDesc"));
       return;
     }
     setBusy(true);
@@ -47,7 +52,7 @@ export default function CreateForm({ initial = {}, draftId }) {
           ...form,
           tags: form.tags
             .split(/[,，]/)
-            .map((t) => t.trim())
+            .map((tag) => tag.trim())
             .filter(Boolean),
           iconImage: form.images[0]?.url,
           source: form.sources.filter(Boolean).join("\n"),
@@ -56,51 +61,52 @@ export default function CreateForm({ initial = {}, draftId }) {
       await draft.remove();
       navigate(`/series/${item.id}`);
     } catch (e) {
-      setError(e.message);
+      setError(localizeError(e.message));
     } finally {
       setBusy(false);
     }
   }
+
   return (
     <>
-      <p className="eyebrow">VINTAGE MUSEUM　 /　 NEW COLLECTION</p>
-      <div className="my-6 flex flex-wrap items-end justify-between gap-8 border-b-2 border-ink pb-7">
+      <p className="eyebrow">{t("createSeries.eyebrow")}</p>
+      <div className="my-6 flex flex-wrap items-end justify-between gap-6 border-b-2 border-ink pb-7">
         <div>
-          <h1 className="text-4xl leading-snug md:text-5xl">
-            创建一个系列，
-            <br />
-            留住一个时代。
-          </h1>
-          <p className="muted mt-3">从第一枚图标，到最后一次更新。</p>
+          <h1 className="text-4xl leading-snug md:text-5xl">{t("createSeries.title")}</h1>
+          <p className="muted mt-3">{t("createSeries.subtitle")}</p>
         </div>
-        <div className="md:pr-12">
-          <p className="eyebrow">SCREEN MEMORIES / 01</p>
-          <p className="my-3 font-serif text-xl">「欢迎使用安装向导。」</p>
-          <p className="muted">曾经是故事的开始，现在是记忆的入口。</p>
-        </div>
+        <RetroQuoteCard
+          title="setup.exe"
+          quote={t("ornament.setupQuote")}
+          note={t("ornament.setupNote")}
+        />
       </div>
       <form onSubmit={submit}>
         <div className="my-7 grid gap-8 bg-wash p-6 md:grid-cols-[160px_1fr] md:p-8">
-          <ImageUpload label="系列图标" value={form.images} onChange={(v) => field("images", v)} />
+          <ImageUpload
+            label={t("createSeries.iconLabel")}
+            value={form.images}
+            onChange={(v) => field("images", v)}
+          />
           <div>
             <label className="block">
-              系列名称 *
+              {t("createSeries.nameLabel")}
               <input
                 required
                 maxLength={100}
                 className="input my-2 font-serif text-2xl"
-                placeholder="为这个系列命名"
+                placeholder={t("createSeries.namePlaceholder")}
                 value={form.name}
                 onChange={(e) => field("name", e.target.value)}
               />
             </label>
-            <p className="muted mb-5">使用软件的正式名称，不包含版本号。</p>
+            <p className="muted mb-5">{t("createSeries.nameHint")}</p>
             {demoMode && (
               <label className="block">
-                标签
+                {t("createSeries.tagsLabel")}
                 <input
                   className="input mt-2"
-                  placeholder="＋ 添加标签，例如：开源，网页浏览，互联网记忆"
+                  placeholder={t("createSeries.tagsPlaceholder")}
                   value={form.tags}
                   onChange={(e) => field("tags", e.target.value)}
                 />
@@ -111,41 +117,48 @@ export default function CreateForm({ initial = {}, draftId }) {
         <div className="grid gap-8 md:grid-cols-[1.4fr_1fr]">
           <section>
             <h2 className="mb-6 flex gap-4 text-2xl">
-              <span className="eyebrow">01</span>写下它的故事
+              <span className="eyebrow">01</span>
+              {t("createSeries.storyHeading")}
             </h2>
             <MarkdownEditor
-              label={demoMode ? "系列介绍" : "系列介绍（必填，最多 1000 字）"}
+              label={demoMode ? t("createSeries.descLabelDemo") : t("createSeries.descLabelReal")}
               value={form.description}
               onChange={(v) => field("description", v)}
             />
-            <div className="mt-5 border-t border-line pt-5">
-              <p className="font-serif text-xl">「正在拨号，请稍候……」</p>
-              <p className="muted mt-3">那些等待连接的日子，也值得被好好保存。</p>
+            <div
+              aria-hidden="true"
+              className="mt-5 hidden items-center justify-between border-t border-line pt-4 font-mono text-xs text-muted md:flex"
+            >
+              <span className="font-serif text-sm text-muted">{t("ornament.dialupQuote")}</span>
+              <span>MODEM · 56K</span>
             </div>
           </section>
           <section className="space-y-5 md:border-l md:border-line md:pl-8">
             <h2 className="mb-6 flex gap-4 text-2xl">
-              <span className="eyebrow">02</span>建立索引
+              <span className="eyebrow">02</span>
+              {t("createSeries.indexHeading")}
             </h2>
             <SelectField
-              label="软件分类"
+              label={t("createSeries.categoryLabel")}
               required
               value={form.category}
               onChange={(v) => field("category", v)}
-              options={categories}
-              placeholder="选择软件分类"
+              options={categories.map((c) => ({ value: c, label: tCategory(c) }))}
+              placeholder={t("createSeries.categoryPlaceholder")}
             />
             <MultiSelectField
-              label="适用平台"
+              label={t("createSeries.platformsLabel")}
               value={form.platforms}
               onChange={(value) => field("platforms", value)}
-              options={platforms}
+              options={platforms.map((p) => ({ value: p, label: tPlatform(p) }))}
             />
             {demoMode && (
               <>
                 {form.sources.map((source, i) => (
                   <label key={i} className="block">
-                    {i ? `资料来源 ${i + 1}` : "官网或资料来源"}
+                    {i
+                      ? t("createSeries.sourceExtra", { index: i + 1 })
+                      : t("createSeries.sourcePrimary")}
                     <input
                       className="input mt-2"
                       type="url"
@@ -160,13 +173,13 @@ export default function CreateForm({ initial = {}, draftId }) {
                     />
                   </label>
                 ))}
-                <p className="muted">提供官网、历史存档或其他可核实的资料链接。</p>
+                <p className="muted">{t("createSeries.sourceHint")}</p>
                 <button
                   type="button"
                   className="text-link"
                   onClick={() => field("sources", [...form.sources, ""])}
                 >
-                  ＋ 添加另一条链接
+                  {t("createSeries.addSource")}
                 </button>
               </>
             )}
@@ -179,7 +192,7 @@ export default function CreateForm({ initial = {}, draftId }) {
           </p>
         )}
         <div className="mt-8 flex flex-wrap items-center justify-between gap-5 border-t border-ink pt-6">
-          <p className="muted">先保存一个名字，再慢慢找回它的故事。</p>
+          <p className="muted">{t("createSeries.footerNote")}</p>
           <div className="flex flex-wrap gap-3">
             {demoMode && (
               <button
@@ -188,25 +201,29 @@ export default function CreateForm({ initial = {}, draftId }) {
                 disabled={busy || draft.busy}
                 onClick={() => draft.save(form)}
               >
-                保存草稿
+                {t("createSeries.saveDraft")}
               </button>
             )}
             <button className="button" type="button" onClick={() => setPreview(true)}>
-              预览
+              {t("createSeries.preview")}
             </button>
             <button disabled={busy || draft.busy} className="button button-red">
-              {busy ? "正在创建…" : "创建系列 →"}
+              {busy ? t("createSeries.submitting") : t("createSeries.submit")}
             </button>
           </div>
         </div>
       </form>
-      <Modal open={preview} onOpenChange={setPreview} title={form.name || "未命名系列"}>
+      <Modal
+        open={preview}
+        onOpenChange={setPreview}
+        title={form.name || t("createSeries.untitled")}
+      >
         <div className="p-6">
           <p className="muted">
-            {form.category} · {form.platforms.join(" / ")}
+            {tCategory(form.category)} · {form.platforms.map(tPlatform).join(" / ")}
           </p>
           <div className="prose">
-            <Markdown>{form.description || "还没有填写系列故事。"}</Markdown>
+            <Markdown>{form.description || t("createSeries.emptyStory")}</Markdown>
           </div>
         </div>
       </Modal>

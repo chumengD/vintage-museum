@@ -3,12 +3,14 @@ import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { setupServer } from "msw/node";
 import { authHandlers, contentHandlers, resetDatabase } from "../mocks/handlers";
+import { resetLocale } from "../lib/i18n";
 export const server = setupServer(...authHandlers, ...contentHandlers);
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(async () => {
   cleanup();
   server.resetHandlers();
   await resetDatabase();
+  resetLocale();
   window.history.replaceState({}, "", "/");
   vi.restoreAllMocks();
 });

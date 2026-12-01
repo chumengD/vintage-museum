@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "./AuthContext";
+import { useI18n } from "./I18nContext";
 import { api } from "../lib/api";
 import { demoMode } from "../lib/features";
-export default function FavoriteButton({ itemKey, label = "系列", initialSaved, onChange }) {
+
+export default function FavoriteButton({ itemKey, label, initialSaved, onChange }) {
   const { user, requireAuth } = useAuth();
+  const { t, localizeError } = useI18n();
   const [saved, setSaved] = useState(initialSaved || false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const targetLabel = label || t("favorite.defaultLabel");
+
   useEffect(() => {
     let active = true;
     if (demoMode && user && initialSaved === undefined)
@@ -19,6 +24,7 @@ export default function FavoriteButton({ itemKey, label = "系列", initialSaved
       active = false;
     };
   }, [user, itemKey, initialSaved]);
+
   async function toggle() {
     if (!requireAuth()) return;
     setBusy(true);
@@ -31,11 +37,12 @@ export default function FavoriteButton({ itemKey, label = "系列", initialSaved
       setSaved(data.saved);
       onChange?.(data.saved);
     } catch (e) {
-      setError(e.message);
+      setError(localizeError(e.message));
     } finally {
       setBusy(false);
     }
   }
+
   if (!demoMode) return null;
   return (
     <div>
@@ -45,7 +52,7 @@ export default function FavoriteButton({ itemKey, label = "系列", initialSaved
         onClick={toggle}
         aria-pressed={!!user && saved}
       >
-        {user && saved ? "★ 已收藏" : `☆ 收藏${label}`}
+        {user && saved ? t("favorite.saved") : t("favorite.save", { label: targetLabel })}
       </button>
       {error && (
         <p role="alert" className="mt-2 text-xs text-vermilion">

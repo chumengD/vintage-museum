@@ -1,8 +1,11 @@
+import { useI18n } from "./I18nContext";
+
 export default function Pagination({ page, total, pageSize, onChange }) {
+  const { t } = useI18n();
   const count = Math.ceil(total / pageSize);
   if (count < 2) return null;
   return (
-    <nav aria-label="分页" className="my-8 flex flex-wrap justify-end gap-2">
+    <nav aria-label={t("pagination.aria")} className="my-8 flex flex-wrap justify-end gap-2">
       {Array.from({ length: count }, (_, i) => (
         <button
           key={i}
@@ -14,7 +17,7 @@ export default function Pagination({ page, total, pageSize, onChange }) {
         </button>
       ))}
       <button className="button" disabled={page >= count} onClick={() => onChange(page + 1)}>
-        下一页 →
+        {t("pagination.next")}
       </button>
     </nav>
   );
