@@ -41,13 +41,14 @@ function AppRoutes() {
           <Route path="versions/:id" element={<VersionDetailPage />} />
           <Route path="versions/:id/edit" element={protectedPage(<PublishVersionPage />)} />
           <Route path="publish" element={protectedPage(<PublishVersionPage />)} />
+          <Route path="profile" element={protectedPage(<ProfilePage />)} />
+          <Route path="contributors/:id" element={<ContributorPage />} />
+          <Route path="users/:id" element={<ContributorPage />} />
           <Route path="help" element={<HelpPage />} />
           {demoMode && (
             <>
               <Route path="favorites" element={protectedPage(<FavoritesPage />)} />
-              <Route path="profile" element={protectedPage(<ProfilePage />)} />
               <Route path="drafts" element={protectedPage(<DraftsPage />)} />
-              <Route path="contributors/:id" element={<ContributorPage />} />
             </>
           )}
           <Route path="*" element={<NotFoundPage />} />
