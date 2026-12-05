@@ -78,6 +78,22 @@ class SeriesTests {
         assertThat(create(metadata("qq"), png.toByteArray(), cookie, true).statusCode()).isEqualTo(409);
         try (var files = java.nio.file.Files.list(java.nio.file.Path.of("target/test-series-icons"))) { assertThat(files.count()).isEqualTo(before); }
     }
+    @Test void treatsCompatibleAndInvisibleNameVariantsAsTheSameSeries() throws Exception {
+        var first = create(metadata("QQ"), null, cookie, true);
+        assertThat(first.statusCode()).isEqualTo(201);
+        var id = json.readTree(first.body()).get("series").get("id").asText();
+
+        for (var variant : List.of("ＱＱ", "Q Q", "Q" + '\u200B' + "Q")) {
+            var duplicate = create(metadata(variant), null, cookie, true);
+            assertThat(duplicate.statusCode()).isEqualTo(409);
+            var body = json.readTree(duplicate.body());
+            assertThat(body.get("code").asText()).isEqualTo("SERIES_ALREADY_EXISTS");
+            assertThat(body.get("details").get("existingSeriesId").asText()).isEqualTo(id);
+            assertThat(body.get("details").get("existingSeriesName").asText()).isEqualTo("QQ");
+        }
+        assertThat(create(metadata(String.valueOf('\u200B')), null, cookie, true).statusCode()).isEqualTo(400);
+        assertThat(series.count()).isEqualTo(1);
+    }
     @Test void allowsNoIconAndReturnsNotFoundForMissingResources() throws Exception {
         assertThat(create(metadata("QQ"), null, cookie, true).statusCode()).isEqualTo(201);
         var id = series.findAll().getFirst().getId();

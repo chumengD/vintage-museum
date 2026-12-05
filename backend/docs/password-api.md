@@ -8,22 +8,21 @@
 
 ## 数据模型
 
-V13 迁移：
+V14 迁移（`email_verified_at` 已在 V11 邮箱注册中落地）：
 
 `app_users` 增加：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `email_verified_at` | TIMESTAMP NULL | 邮箱归属验证时间；未验证为 `null` |
 | `token_version` | INT NOT NULL DEFAULT 0 | 会话版本号，递增后旧 JWT 全部失效 |
 
-`password_reset_tokens`（同时用于邮箱验证）：
+`password_reset_tokens`（只用于找回密码；注册验证码使用 `email_verification_codes`，见 [邮箱验证码接口](email-verification-api.md)）：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | UUID | 主键 |
 | `user_id` | UUID | 所属用户 |
-| `purpose` | VARCHAR(16) | `EMAIL_VERIFICATION` / `PASSWORD_RESET` |
+| `purpose` | VARCHAR(16) | `PASSWORD_RESET` |
 | `token_hash` | CHAR(64) | 令牌的 SHA-256 十六进制摘要，不存明文 |
 | `expires_at` | TIMESTAMP | 过期时间，UTC |
 | `used_at` | TIMESTAMP NULL | 使用时间，非空即已消费 |
@@ -31,7 +30,7 @@ V13 迁移：
 
 - 索引 `(token_hash)` 唯一，`(user_id, purpose)` 用于作废旧令牌。
 - 令牌明文只出现在邮件链接里，数据库泄露也拿不到可用令牌。
-- 过期时间：重置密码 30 分钟，邮箱验证 24 小时。
+- 重置密码令牌有效期 30 分钟。
 - 同一用户同一 `purpose` 只保留最新一条有效令牌：申请新令牌时把旧的标记为已使用。
 
 ## 接口
@@ -62,32 +61,11 @@ V13 迁移：
 
 因为 `token_version` 递增，**其它设备上已签发的 JWT 在下一次请求时立即返回 401**（见错误码 `TOKEN_REVOKED`）。这是对现有「改密不撤销 JWT」缺陷的修正。
 
-### 请求邮箱验证
+### 邮箱验证（已由注册流程实现）
 
-`POST /api/auth/email-verification/request`
+注册邮箱验证已按 V11 落地：`POST /api/auth/email-verification/request` 接收 `{email}`，发送 6 位验证码；注册时提交 `{email, code}`，成功后写入 `email_verified_at`。接口与错误码见 [邮箱验证码接口](email-verification-api.md)。
 
-需要登录 Cookie（未验证邮箱的账号才能发起），无请求体。向账号当前邮箱发送验证链接。
-
-- 账号没有邮箱：400 `VALIDATION_ERROR`，`fieldErrors.email` 为「请先补充邮箱」；本次不提供补充邮箱的接口（见「本次不包含」）。
-- 10 分钟内重复申请：429 `RESET_RATE_LIMITED`。
-- 邮件发送失败不回显具体原因，仍返回 `202`，避免暴露 SMTP 配置。
-
-成功返回 `202 Accepted`，无响应体。
-
-### 确认邮箱验证
-
-`POST /api/auth/email-verification/confirm`
-
-公开接口，`Content-Type: application/json`：
-
-```json
-{ "token": "邮件中的令牌" }
-```
-
-- 令牌有效且未过期：写入 `email_verified_at=now`，令牌标记已使用，返回 `200` `{ "emailVerified": true }`。
-- 令牌无效、过期、已使用：400 `RESET_TOKEN_INVALID`（同一错误码，不区分原因）。
-
-邮件里的链接应指向前端页面（例如 `/verify-email?token=...`），由页面调用本接口；后端不直接处理 GET 链接，避免邮件客户端预取导致令牌被消费。
+`POST /api/auth/email-verification/confirm` 的链接式确认方案不再采用，本文保留密码找回部分。个人主页的 `emailVerified` 已由 `GET /api/auth/me` 返回。
 
 ### 申请找回密码
 
@@ -143,10 +121,10 @@ V13 迁移：
 | 接口 | 匿名 | 登录 |
 | --- | --- | --- |
 | `PUT /api/me/password` | 拒绝 | 允许（仅本人） |
-| `POST /api/auth/email-verification/request` | 拒绝 | 允许（仅本人） |
-| `POST /api/auth/email-verification/confirm` | 允许 | 允许 |
 | `POST /api/auth/password-reset/request` | 允许 | 允许 |
 | `POST /api/auth/password-reset/confirm` | 允许 | 允许 |
+
+注册邮箱验证码与邮箱确认已实现，权限与接口见 [邮箱验证码接口](email-verification-api.md)。
 
 - 找回密码接口的响应与耗时不应区分账号是否存在；账号不存在时也可做一次假的哈希计算，降低时序侧信道。
 - 邮件正文只包含令牌与有效期，不包含用户名以外的个人信息。
@@ -166,7 +144,7 @@ V13 迁移：
 
 ## 实施影响
 
-- 新增路径：`PUT /api/me/password`、`POST /api/auth/email-verification/request|confirm`、`POST /api/auth/password-reset/request|confirm`。两个 `confirm` 与 `reset/request` 必须匿名放行；`PUT /api/me/password` 要求登录。
+- 新增路径：`PUT /api/me/password`、`POST /api/auth/password-reset/request|confirm`。`reset/confirm` 与 `reset/request` 必须匿名放行；`PUT /api/me/password` 要求登录。注册验证码接口已实现，见 [邮箱验证码接口](email-verification-api.md)。
 - `POST /api/auth/password-reset/request` 等属于 auth 路径，现有 `AuthRequestProtectionFilter` 已对 auth POST 校验 Origin 与 `X-App-Request`，需把这些路径加入 `ENDPOINTS` 集合，否则前端无法调用。
 - JWT 校验需增加 `token_version` 比对：`JwtAuthenticationFilter` 查到用户后比较声明中的 `tv` 与数据库值，不一致返回 401 `TOKEN_REVOKED`。签发时把当前 `token_version` 写入自定义 claim。
 - 新增依赖：Spring Boot Mail（`spring-boot-starter-mail`）+ SMTP 配置。无邮件服务时 `request` 接口仍返回 202，但记录警告日志。
@@ -202,7 +180,7 @@ await fetch('/api/auth/password-reset/confirm', {
 
 ## 本次不包含
 
-- 修改用户名、补充/换绑邮箱（需要先有邮箱验证闭环，建议后续单独设计）。
+- 修改用户名、换绑邮箱（注册验证码只确认注册邮箱归属，换绑需单独设计）。
 - 短信验证码、二次验证（2FA）。
 - 管理员重置他人密码。
 - 登录设备列表与「退出所有设备」按钮（`token_version` 已具备基础，界面后续再加）。

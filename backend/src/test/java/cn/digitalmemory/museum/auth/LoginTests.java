@@ -51,7 +51,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "museum.auth.requests-per-minute=1000",
         "spring.datasource.url=jdbc:h2:mem:museum-login-test;DB_CLOSE_DELAY=-1"
 })
-@Import(LoginTests.TimeConfiguration.class)
+@Import({LoginTests.TimeConfiguration.class, RecordingMailConfig.class})
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class LoginTests {
     private static final String ORIGIN = "http://localhost:5173";
@@ -65,12 +65,14 @@ class LoginTests {
     @Autowired private AuthProperties properties;
     @Autowired private MutableClock clock;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private RecordingVerificationMailer mailer;
     private User user;
 
     @BeforeEach
     void prepareAccount() {
         clock.now = Instant.parse("2026-10-28T00:00:00Z");
         users.deleteAll();
+        mailer.clear();
         user = users.saveAndFlush(new User("login_user", passwords.encode(PASSWORD), "user@example.com"));
     }
 
@@ -125,7 +127,14 @@ class LoginTests {
         var old = tokens.issue(user.getId()).value();
         clock.now = clock.now.plusSeconds(1800);
         assertThat(login("login_user", PASSWORD, old).statusCode()).isEqualTo(200);
-        var registration = post("/api/auth/register", json.writeValueAsString(Map.of("username", "other_user", "password", "1234")), "bad.jwt");
+        var email = "other@example.com";
+        var codeResponse = post("/api/auth/email-verification/request",
+                json.writeValueAsString(Map.of("email", email)), "bad.jwt");
+        assertThat(codeResponse.statusCode()).isEqualTo(202);
+        var code = mailer.codeFor(email);
+        assertThat(code).isNotNull();
+        var registration = post("/api/auth/register", json.writeValueAsString(Map.of(
+                "username", "other_user", "password", "1234", "email", email, "code", code)), "bad.jwt");
         assertThat(registration.statusCode()).isEqualTo(201);
         assertThat(registration.headers().allValues("Set-Cookie")).isEmpty();
     }

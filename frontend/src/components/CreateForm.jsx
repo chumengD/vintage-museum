@@ -1,6 +1,6 @@
 import MultiSelectField from "./MultiSelectField";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Markdown from "react-markdown";
 import { categories, platforms } from "../lib/catalog";
 import { api } from "../lib/api";
@@ -25,12 +25,14 @@ export default function CreateForm({ initial = {}, draftId }) {
   });
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
+  const [conflict, setConflict] = useState(null);
   const [busy, setBusy] = useState(false);
   const draft = useDraft("series", draftId);
   const field = (name, value) => setForm((f) => ({ ...f, [name]: value }));
   async function submit(e) {
     e.preventDefault();
     setError("");
+    setConflict(null);
     if (!form.name.trim() || !form.category || !form.platforms.length) {
       setError("请填写系列名称、软件分类，并选择至少一个适用平台。");
       return;
@@ -57,6 +59,7 @@ export default function CreateForm({ initial = {}, draftId }) {
       navigate(`/series/${item.id}`);
     } catch (e) {
       setError(e.message);
+      setConflict(e.code === "SERIES_ALREADY_EXISTS" ? e.details : null);
     } finally {
       setBusy(false);
     }
@@ -173,6 +176,14 @@ export default function CreateForm({ initial = {}, draftId }) {
           </section>
         </div>
         <ErrorMessage>{error || draft.error}</ErrorMessage>
+        {conflict?.existingSeriesId && (
+          <p className="my-4">
+            馆藏中已有同名系列「{conflict.existingSeriesName}」，
+            <Link className="text-link" to={`/series/${conflict.existingSeriesId}`}>
+              前往该系列补充版本 →
+            </Link>
+          </p>
+        )}
         {draft.message && (
           <p role="status" className="my-5 text-vermilion">
             {draft.message}

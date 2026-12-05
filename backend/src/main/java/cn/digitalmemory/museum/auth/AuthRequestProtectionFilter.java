@@ -18,13 +18,16 @@ public class AuthRequestProtectionFilter extends OncePerRequestFilter {
     private final RegistrationProperties properties;
     private final IpRateLimiter registrationLimiter;
     private final IpRateLimiter loginLimiter;
+    private final IpRateLimiter verificationLimiter;
     private final ApiErrorWriter errors;
 
     public AuthRequestProtectionFilter(RegistrationProperties properties, IpRateLimiter registrationLimiter,
-                                        IpRateLimiter loginLimiter, ApiErrorWriter errors) {
+                                        IpRateLimiter loginLimiter, IpRateLimiter verificationLimiter,
+                                        ApiErrorWriter errors) {
         this.properties = properties;
         this.registrationLimiter = registrationLimiter;
         this.loginLimiter = loginLimiter;
+        this.verificationLimiter = verificationLimiter;
         this.errors = errors;
     }
 
@@ -51,14 +54,17 @@ public class AuthRequestProtectionFilter extends OncePerRequestFilter {
         if ("POST".equals(method)) {
             var path = request.getServletPath();
             boolean login = path.equals("/api/auth/login");
-            if (login || path.equals("/api/auth/register")) {
+            boolean verification = path.equals("/api/auth/email-verification/request");
+            if (login || path.equals("/api/auth/register") || verification) {
+                var limiter = login ? loginLimiter : verification ? verificationLimiter : registrationLimiter;
                 // 不采信任意客户端可伪造的 X-Forwarded-For。
-                var decision = (login ? loginLimiter : registrationLimiter).acquire(request.getRemoteAddr());
+                var decision = limiter.acquire(request.getRemoteAddr());
                 if (!decision.allowed()) {
                     allowErrorResponse(origin, response);
                     response.setHeader("Retry-After", Long.toString(decision.retryAfterSeconds()));
-                    errors.write(response, 429, login ? "LOGIN_RATE_LIMITED" : "REGISTER_RATE_LIMITED",
-                            "请求过于频繁，请稍后重试", Map.of());
+                    var code = login ? "LOGIN_RATE_LIMITED"
+                            : verification ? "EMAIL_CODE_RATE_LIMITED" : "REGISTER_RATE_LIMITED";
+                    errors.write(response, 429, code, "请求过于频繁，请稍后重试", Map.of());
                     return;
                 }
             }

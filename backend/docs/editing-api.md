@@ -2,7 +2,7 @@
 
 原型把「多人共同维护」作为核心卖点：内容详情页有「编辑本版本」「查看修改历史」「贡献者：用户 A、用户 B、用户 C　查看全部」。
 
-V8-A 是编辑能力的最小闭环：任何登录用户都可以编辑已发布对象，删除只允许创建者，每次编辑留下修订记录。V9 引入草稿与发布后：**草稿只有属主可编辑/删除，他人访问返回 404；已发布对象保持 V8-A 规则。** 标签、资料来源、正文、版本图标等字段仍属后续 V11/V12。
+V8-A 是编辑能力的最小闭环：任何登录用户都可以编辑已发布对象，删除只允许创建者，每次编辑留下修订记录。V9 引入草稿与发布后：**草稿只有属主可编辑/删除，他人访问返回 404；已发布对象保持 V8-A 规则。** 标签、资料来源、正文、版本图标等字段仍属后续 V12/V13。
 
 相关文档：[总览与约定](api-overview.md)、[系列接口](series-api.md)、[版本接口](version-api.md)、[评论接口](comments-api.md)、[收藏接口](favorites-api.md)。
 
@@ -54,7 +54,7 @@ V8-A 的 `software_series` / `software_versions` 没有 `status`、`tags`、`sou
 
 允许字段：`name`、`description`、`category`、`platforms`、`note`、`expectedUpdatedAt`。
 
-- `name`：字符串，strip 后 1～100 字符；转小写后唯一，冲突返回 409 `SERIES_ALREADY_EXISTS`。
+- `name`：字符串，strip 后 1～100 字符；已发布系列名称经 NFKC、去空白与不可见字符并转小写后唯一，冲突返回 409 `SERIES_ALREADY_EXISTS`，`details` 带已有系列 `existingSeriesId`、`existingSeriesName`。
 - `description`：字符串，strip 后 1～1000 字符；不允许清空。
 - `category`：`INSTANT_MESSAGING`、`BROWSER`、`MEDIA`、`OTHER` 之一。
 - `platforms`：非空、不重复、最多 6 个，取值 `WINDOWS`、`ANDROID`、`IOS`、`MACOS`、`LINUX`、`OTHER`；不能删除已被该系列现有版本使用的平台，否则 400，`fieldErrors.platforms` 说明。
@@ -298,7 +298,7 @@ const history = await fetch(`/api/versions/${versionId}/revisions?page=0&size=20
 
 ## 本次不包含
 
-- 标签、资料来源、正文、版本图标（V11/V12）。
+- 标签、资料来源、正文、版本图标（V12/V13）。
 - 修订回滚/撤销、字段级 diff 高亮。
 - 编辑审批、半保护页面、锁定。
 - 编辑冲突三方合并。

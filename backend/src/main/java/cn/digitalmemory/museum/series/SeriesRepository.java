@@ -13,8 +13,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface SeriesRepository extends JpaRepository<SoftwareSeries, UUID> {
-    boolean existsByPublishedNormalizedName(String publishedNormalizedName);
-    boolean existsByPublishedNormalizedNameAndIdNot(String publishedNormalizedName, UUID id);
+    Optional<SoftwareSeries> findByPublishedNormalizedName(String publishedNormalizedName);
 
     Page<SoftwareSeries> findByStatus(ContentStatus status, Pageable pageable);
     Page<SoftwareSeries> findByCreatedByAndStatus(UUID createdBy, ContentStatus status, Pageable pageable);

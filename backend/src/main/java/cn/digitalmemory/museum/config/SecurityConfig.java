@@ -31,7 +31,8 @@ import org.springframework.web.filter.CorsFilter;
 
 @Configuration
 @EnableWebSecurity
-@EnableConfigurationProperties({RegistrationProperties.class, AuthProperties.class})
+@EnableConfigurationProperties({RegistrationProperties.class, AuthProperties.class,
+        MuseumMailProperties.class, VerificationProperties.class})
 public class SecurityConfig {
     private static final String[] PUBLIC_AUTH_POSTS = {
             "/api/auth/register",
@@ -53,8 +54,9 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, RegistrationProperties properties,
-                                            AuthProperties auth, Clock clock, JwtTokenService tokens,
-                                            AuthCookies cookies, UserRepository users, ApiErrorWriter errors) throws Exception {
+                                            AuthProperties auth, VerificationProperties verification, Clock clock,
+                                            JwtTokenService tokens, AuthCookies cookies, UserRepository users,
+                                            ApiErrorWriter errors) throws Exception {
         var cors = new CorsConfiguration();
         cors.setAllowedOrigins(properties.allowedOrigins());
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
@@ -67,11 +69,14 @@ public class SecurityConfig {
 
         var registrationLimiter = new IpRateLimiter(properties.requestsPerMinute(), properties.maxTrackedClients(), clock);
         var loginLimiter = new IpRateLimiter(auth.requestsPerMinute(), auth.maxTrackedClients(), clock);
+        var verificationLimiter = new IpRateLimiter(verification.requestsPerMinute(),
+                verification.maxTrackedClients(), clock);
         return http
                 .cors(config -> config.configurationSource(corsSource))
                 // 所有 /api 写请求由前置 Origin + 自定义头检查防护；非 /api 请求仍保留默认 CSRF。
                 .csrf(config -> config.ignoringRequestMatchers(ApiRequestPolicy::isApiWrite))
-                .addFilterBefore(new AuthRequestProtectionFilter(properties, registrationLimiter, loginLimiter, errors), CorsFilter.class)
+                .addFilterBefore(new AuthRequestProtectionFilter(properties, registrationLimiter, loginLimiter,
+                        verificationLimiter, errors), CorsFilter.class)
                 .addFilterBefore(new JwtAuthenticationFilter(tokens, cookies, users, errors), AnonymousAuthenticationFilter.class)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)

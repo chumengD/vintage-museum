@@ -2,6 +2,18 @@
 @origin = http://localhost:5173
 @username = museum_login_01
 @password = 1234
+@email = museum@example.com
+@code = 123456
+
+### 0. 先请求邮箱验证码：202。开发配置返回 devCode，把值填到上面的 @code。
+POST {{baseUrl}}/api/auth/email-verification/request
+Content-Type: application/json
+Origin: {{origin}}
+X-App-Request: museum-web
+
+{
+  "email": "{{email}}"
+}
 
 ### 1. 准备账号：首次 201，已有同名账号时 409；可改上方变量使用自己的账号。
 POST {{baseUrl}}/api/auth/register
@@ -12,7 +24,8 @@ X-App-Request: museum-web
 {
   "username": "{{username}}",
   "password": "{{password}}",
-  "email": "museum@example.com"
+  "email": "{{email}}",
+  "code": "{{code}}"
 }
 
 ### 2. 正常登录：200。IDEA HTTP Client 默认保存响应 Cookie，不要启用 no-cookie-jar。

@@ -30,6 +30,12 @@ public class User {
     @Column(length = 254)
     private String email;
 
+    @Column(name = "email_normalized", length = 254)
+    private String emailNormalized;
+
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
     @Column(name = "display_name", length = 40)
     private String displayName;
 
@@ -53,9 +59,15 @@ public class User {
     protected User() {}
 
     public User(String username, String passwordHash, String email) {
+        this(username, passwordHash, email, null, null);
+    }
+
+    public User(String username, String passwordHash, String email, String emailNormalized, Instant emailVerifiedAt) {
         this.username = username;
         this.passwordHash = passwordHash;
         this.email = email;
+        this.emailNormalized = emailNormalized;
+        this.emailVerifiedAt = emailVerifiedAt;
         this.status = Status.ACTIVE;
     }
 
@@ -69,6 +81,9 @@ public class User {
     public String getUsername() { return username; }
     public String getPasswordHash() { return passwordHash; }
     public String getEmail() { return email; }
+    public String getEmailNormalized() { return emailNormalized; }
+    public Instant getEmailVerifiedAt() { return emailVerifiedAt; }
+    public boolean isEmailVerified() { return emailVerifiedAt != null; }
     public String getDisplayName() { return displayName; }
     public String getBio() { return bio; }
     public String getAvatarStorageKey() { return avatarStorageKey; }

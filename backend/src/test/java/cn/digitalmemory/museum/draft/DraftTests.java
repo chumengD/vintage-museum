@@ -130,6 +130,23 @@ class DraftTests {
                 .get("totalElements").asInt()).isZero();
     }
 
+    @Test void publishingDraftSeriesRejectsNormalizedNameConflict() throws Exception {
+        createPublishedSeries();
+        var created = createSeries("{\"name\":\"ＱＱ\",\"status\":\"DRAFT\"}", ownerCookie);
+        var id = json.readTree(created.body()).get("series").get("id").asText();
+        assertThat(json("PATCH", "/api/series/" + id, ownerCookie,
+                "{\"description\":\"说明\",\"category\":\"OTHER\",\"platforms\":[\"WINDOWS\"]}").statusCode())
+                .isEqualTo(200);
+
+        var conflict = json("POST", "/api/series/" + id + "/publish", ownerCookie, null);
+        assertThat(conflict.statusCode()).isEqualTo(409);
+        var body = json.readTree(conflict.body());
+        assertThat(body.get("code").asText()).isEqualTo("SERIES_ALREADY_EXISTS");
+        assertThat(body.get("details").get("existingSeriesName").asText()).isEqualTo("QQ");
+        assertThat(body.get("details").get("existingSeriesId").asText())
+                .isEqualTo(series.findByPublishedNormalizedName("qq").orElseThrow().getId().toString());
+    }
+
     @Test void draftVersionRequiresParentPublishAndCompletesFiveItems() throws Exception {
         var parent = createPublishedSeries();
         var seriesId = parent.get("id").asText();
