@@ -1,14 +1,15 @@
 # 接口设计总览
 
-本文是接口设计总纲：约定、权限、错误码、数据模型、数据库迁移，以及实现时必须同步改动的安全配置。收藏与评论已按最小闭环实现（V6/V7），编辑、删除、修订与贡献者已按 V8-A 实现（V8），个人资料、头像、公开档案与贡献列表已按 V10 实现，草稿与发布已按 V9 + V12 最小子集实现；标签、密码、搜索统计仍为设计稿，逐接口说明见下表。
+本文是接口设计总纲：约定、权限、错误码、数据模型、数据库迁移，以及实现时必须同步改动的安全配置。收藏与评论已按最小闭环实现（V6/V7），编辑、删除、修订与贡献者已按 V8-A 实现（V8），个人资料、头像、公开档案与贡献列表已按 V10 实现，草稿与发布已按 V9（含发布所需最小字段）实现，邮箱注册与验证码已按 V11 实现；标签、密码、搜索统计仍为设计稿，逐接口说明见下表。
 
 | 模块 | 文档 | 覆盖原型 | 状态 |
 | --- | --- | --- | --- |
 | 收藏 | [收藏接口](favorites-api.md) | 00-主页、01-系列详情、02-内容详情、04-我的收藏 | 已实现（V6） |
 | 评论与回复 | [评论接口](comments-api.md) | 02-内容详情 | 已实现（V7） |
 | 编辑、删除、修改历史 | [编辑接口](editing-api.md) | 02-内容详情、05-个人主页 | 已实现（V8） |
-| 草稿与发布 | [草稿接口](drafts-api.md) | 03-发布内容、03-发布版本、05-个人主页、06-创建系列 | 已实现（V9 + V12 最小子集） |
+| 草稿与发布 | [草稿接口](drafts-api.md) | 03-发布内容、03-发布版本、05-个人主页、06-创建系列 | 已实现（V9） |
 | 个人资料与公开档案 | [资料接口](profile-api.md)、[页面逻辑](profile-page.md) | 05-个人主页 | 已实现（V10） |
+| 邮箱注册与验证码 | [注册接口](register-api.md)、[邮箱验证码接口](email-verification-api.md) | 无（账号能力） | 已实现（V11） |
 | 标签、来源、版本图标、截图补充字段 | [标签与来源接口](tags-source-icon-api.md) | 01、02、03、06 | 设计 |
 | 修改密码与找回密码 | [密码接口](password-api.md) | 无（账号能力） | 设计 |
 | 搜索与统计 | [搜索与统计接口](search-stats-api.md) | 00-主页、05-个人主页 | 设计 |
@@ -26,7 +27,7 @@
 - 读请求（GET）不需要上述头，也不因失效 Cookie 被阻止。
 - ID 均为 UUID 字符串；时间为 ISO-8601 UTC（`2026-10-30T08:00:00Z`）。
 - 分页响应统一 `{items, page, size, totalElements, totalPages}`。`page` 从 0 开始，`size` 为 1～100，省略时 `size=20`。参数非法返回 400 `VALIDATION_ERROR`。
-- 错误响应统一 `{code, message, requestId, fieldErrors}`。`fieldErrors` 为字段名到说明的对象，无字段错误时为 `{}`。
+- 错误响应统一 `{code, message, requestId, fieldErrors}`，冲突类错误可额外带 `details`（如同名系列返回 `existingSeriesId`、`existingSeriesName`）。`fieldErrors` 为字段名到说明的对象，无字段错误时为 `{}`。
 - 幂等：收藏、取消收藏、删除均为幂等操作，重复调用仍返回相同状态码。
 - 并发：所有 PATCH 可携带 `expectedUpdatedAt`（上次读到的 `updatedAt`），不匹配返回 409 `CONCURRENT_MODIFICATION`，不写入任何改动。
 - 未知 JSON 字段、类型错误、UUID 格式错误一律 400，不静默忽略。
@@ -46,7 +47,8 @@
 | 修改个人资料/头像/密码 | 拒绝 | 允许（仅本人） | — | 公开档案不暴露邮箱 |
 | 上传版本图标、修改截图说明 | 拒绝 | 允许 | 允许 | 版本图标不改变系列图标 |
 | 搜索、统计、标签列表 | 允许 | 允许 | 允许 | 结果只含已发布对象 |
-| 邮箱验证、找回密码 | 允许 | 允许 | — | 不因账号是否存在改变响应 |
+| 请求注册验证码 | 允许 | 允许 | — | 不因邮箱是否已注册改变响应 |
+| 找回密码（设计） | 允许 | 允许 | — | 不因账号是否存在改变响应 |
 
 ## 错误码
 
@@ -61,6 +63,9 @@
 | `SERIES_NOT_EMPTY` | 409 | 系列下仍有版本，禁止删除 |
 | `ALREADY_PUBLISHED` | 409 | 对象已是发布状态，不能重复发布 |
 | `CONCURRENT_MODIFICATION` | 409 | `expectedUpdatedAt` 与当前不一致 |
+| `VERIFICATION_CODE_INVALID` | 400 | 邮箱验证码错误、过期、已使用或尝试次数过多 |
+| `EMAIL_ALREADY_EXISTS` | 409 | 已验证邮箱已被其他账号使用 |
+| `EMAIL_CODE_RATE_LIMITED` | 429 | 验证码请求超过邮箱冷却或 IP 限速 |
 | `RESET_TOKEN_INVALID` | 400 | 重置令牌无效、过期或已使用 |
 | `RESET_RATE_LIMITED` | 429 | 找回密码请求过于频繁 |
 | `AVATAR_NOT_FOUND` | 404 | 用户未设置头像 |
@@ -74,11 +79,11 @@
 
 ## 数据模型
 
-新增 7 张表，其中 `favorites`（V6）、`version_comments`（V7）、`content_revisions`（V8）已落地；其余 4 张仍为设计。既有表扩展中 `app_users` 的 V10 三列、`software_series`/`software_versions` 的 V9 草稿字段已落地；标签、正文、来源等字段仍属后续模块。字段名与 Java 实体使用驼峰、数据库使用下划线。
+新增 8 张表，其中 `favorites`（V6）、`version_comments`（V7）、`content_revisions`（V8）、`email_verification_codes`（V11）已落地；其余 4 张仍为设计。既有表扩展中 `app_users` 的 V10 三列、V11 邮箱列、`software_series`/`software_versions` 的 V9 草稿字段已落地；标签、正文、来源等字段仍属后续模块。字段名与 Java 实体使用驼峰、数据库使用下划线。
 
 ```
-app_users (既有, V10/V13 扩展)
-  display_name, bio, avatar_storage_key, email_verified_at, token_version
+app_users (既有, V10/V11/V14 扩展)
+  display_name, bio, avatar_storage_key, email_normalized, email_verified_at, token_version
 
 software_series (既有, V9 扩展)
   status, published_at, published_normalized_name
@@ -87,7 +92,7 @@ software_versions (既有, V9 扩展)
   status, published_at, published_normalized_number, number_status, number_text,
   date_status, release_date_text, icon_choice, screenshots_omitted
 
-version_screenshots (既有, V12 扩展)
+version_screenshots (既有, V9 最小子集 / V13 扩展)
   source_text, time_text
 
 favorites (V6)
@@ -103,17 +108,21 @@ content_revisions (V8)
   id, target_type, target_id, revision_no, editor_id, changes, note, created_at
   UNIQUE(target_type, target_id, revision_no)
 
-tags (V11)
+email_verification_codes (V11)
+  id, email_normalized, purpose, code_hash, attempts, created_at, expires_at, consumed_at
+  INDEX(email_normalized, purpose, created_at), INDEX(expires_at)
+
+tags (V12)
   id, name, normalized_name, created_at
   UNIQUE(normalized_name)
 
-series_tags (V11)
+series_tags (V12)
   series_id, tag_id  PRIMARY KEY(series_id, tag_id)
 
-version_tags (V11)
+version_tags (V12)
   version_id, tag_id  PRIMARY KEY(version_id, tag_id)
 
-password_reset_tokens (V13)
+password_reset_tokens (V14)
   id, user_id, token_hash, expires_at, used_at, created_at
 ```
 
@@ -128,11 +137,12 @@ password_reset_tokens (V13)
 | V8 | `content_revisions` 表及唯一键、索引（已实现） |
 | V9 | `software_series`、`software_versions` 加 `status`（默认 `PUBLISHED`）、`published_at`、影子唯一列；版本另加三态版本号/时间、图标选择、截图暂缺字段；放宽草稿必填列（已实现） |
 | V10 | `app_users` 加 `display_name`、`bio`、`avatar_storage_key`（已实现，`V10__add_user_profile.sql`） |
-| V11 | `tags`、`series_tags`、`version_tags`（设计） |
-| V12 | 正文、来源、标签、截图 `source_text`/`time_text`、系列 `source_url` 等扩展（设计；V9 已先落地发布所需的三态/图标/截图暂缺字段） |
-| V13 | `app_users` 加 `email_verified_at`、`token_version`；`password_reset_tokens`（设计） |
+| V11 | `app_users` 加 `email_normalized`、`email_verified_at` 与邮箱唯一索引；`email_verification_codes` 表（已实现，`V11__add_email_login.sql`） |
+| V12 | `tags`、`series_tags`、`version_tags`（设计） |
+| V13 | 正文、来源、标签、截图 `source_text`/`time_text`、系列 `source_url` 等扩展（设计；V9 已先落地发布所需的三态/图标/截图暂缺字段） |
+| V14 | `app_users` 加 `token_version`；`password_reset_tokens`（设计） |
 
-迁移只新增，不修改 V1～V5，也不需要删库。V6/V7 已随 P1 落地，V8 已随 V8-A 落地，V9 已随草稿与发布落地，V10 已随个人主页模块落地。当前实际迁移为 V1～V10 共 10 个；V9 默认值保证历史数据自动视为已发布，`published_at` 由迁移填充为 `created_at`。
+迁移只新增，不修改 V1～V5，也不需要删库。V6/V7 已随 P1 落地，V8 已随 V8-A 落地，V9 已随草稿与发布落地，V10 已随个人主页模块落地，V11 已随邮箱注册落地。当前实际迁移为 V1～V11 共 11 个；V9 默认值保证历史数据自动视为已发布，`published_at` 由迁移填充为 `created_at`。
 
 ## 实施影响
 
@@ -149,7 +159,7 @@ password_reset_tokens (V13)
 4. 上传目录
    - 新增 `data/uploads/version-icons/`、`data/uploads/avatars/`（V10 已使用），通过 `museum.storage.*` 配置，与现有截图目录一起备份。
 5. 定时任务
-   - 清理过期 `password_reset_tokens` 与孤儿上传文件，建议每日一次，先只做删除过期令牌。
+   - 清理过期 `password_reset_tokens`、`email_verification_codes` 与孤儿上传文件，建议每日一次。当前在验证码申请时顺带清理 1 天前过期的记录，后续可改为定时任务。
 
 ## 原型映射
 

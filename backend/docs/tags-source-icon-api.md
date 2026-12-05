@@ -12,7 +12,7 @@
 
 ## 数据模型
 
-### V11 标签
+### V12 标签
 
 ```
 tags
@@ -32,7 +32,7 @@ version_tags
 - 标签在编辑时按名懒创建：不存在就插入，大小写不同视为同一标签（`QQ` 与 `qq` 只保留首次创建时的 `name`）。
 - 不提供用户侧的标签改名、合并、删除接口；标签没有引用后保留在池中（后续可加清理任务）。
 
-### V12 来源与图标字段
+### V13 来源与图标字段
 
 `software_series` 增加：
 
@@ -225,7 +225,7 @@ version_tags
 - 新增上传目录 `data/uploads/version-icons/`，配置项 `museum.storage.version-icons`。
 - 版本详情/列表响应增加 `tags`、`sourceUrl`、`sourceNote`、`iconUrl`（改为按 `iconSource` 计算）、`iconSource`。现有 `series` 摘要里的 `iconUrl` 保持不变。
 - 标签计数查询建议单独写聚合 SQL，不要在列表里 N+1。
-- 迁移 V11 需要建三张表；V12 的列全部可空，历史数据无需回填。
+- 迁移 V12 需要建三张表；V13 的列全部可空，历史数据无需回填。
 
 ## 前端联调示例
 

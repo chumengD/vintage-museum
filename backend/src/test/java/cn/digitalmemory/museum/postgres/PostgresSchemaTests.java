@@ -41,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.datasource.driver-class-name=org.postgresql.Driver"
 })
 class PostgresSchemaTests {
-    private static final int MIGRATION_COUNT = 10;
+    private static final int MIGRATION_COUNT = 11;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -59,7 +59,7 @@ class PostgresSchemaTests {
 
         assertThat(history).hasSize(MIGRATION_COUNT);
         assertThat(history).extracting(row -> row.get("version"))
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
         assertThat(history).extracting(row -> row.get("success")).containsOnly(true);
     }
 
@@ -72,6 +72,14 @@ class PostgresSchemaTests {
         assertThat(columnType("app_users", "display_name")).isEqualTo("character varying");
         assertThat(columnType("app_users", "bio")).isEqualTo("character varying");
         assertThat(columnType("app_users", "avatar_storage_key")).isEqualTo("character varying");
+        assertThat(columnType("app_users", "email_normalized")).isEqualTo("character varying");
+        assertThat(columnType("app_users", "email_verified_at")).isEqualTo("timestamp with time zone");
+        assertThat(columnType("email_verification_codes", "email_normalized")).isEqualTo("character varying");
+        assertThat(columnType("email_verification_codes", "code_hash")).isEqualTo("character varying");
+        assertThat(columnType("email_verification_codes", "expires_at")).isEqualTo("timestamp with time zone");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname = ?",
+                String.class, "uk_app_users_email_normalized")).isEqualTo("uk_app_users_email_normalized");
     }
 
     @Test

@@ -2,8 +2,11 @@ package cn.digitalmemory.museum.auth;
 
 import cn.digitalmemory.museum.profile.ProfileService;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -20,12 +23,15 @@ public class AuthController {
     private final JwtTokenService tokens;
     private final AuthCookies cookies;
     private final ProfileService profiles;
+    private final EmailVerificationService emailVerifications;
 
-    public AuthController(LoginService logins, JwtTokenService tokens, AuthCookies cookies, ProfileService profiles) {
+    public AuthController(LoginService logins, JwtTokenService tokens, AuthCookies cookies, ProfileService profiles,
+                          EmailVerificationService emailVerifications) {
         this.logins = logins;
         this.tokens = tokens;
         this.cookies = cookies;
         this.profiles = profiles;
+        this.emailVerifications = emailVerifications;
     }
 
     @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -35,6 +41,21 @@ public class AuthController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.SET_COOKIE, cookies.issue(issued.value()))
                 .body(new LoginResponse(profiles.me(user.id()), issued.expiresAt()));
+    }
+
+    @PostMapping(value = "/email-verification/request", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, Object>> requestEmailCode(@RequestBody EmailVerificationRequest request) {
+        var result = emailVerifications.request(request);
+        var body = new LinkedHashMap<String, Object>();
+        body.put("expiresInSeconds", result.expiresInSeconds());
+        body.put("resendAfterSeconds", result.resendAfterSeconds());
+        if (result.devCode() != null) {
+            body.put("devCode", result.devCode());
+        }
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .body(body);
     }
 
     @GetMapping("/me")

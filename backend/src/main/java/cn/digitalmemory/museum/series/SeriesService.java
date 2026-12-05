@@ -70,6 +70,8 @@ public class SeriesService {
         var errors = new LinkedHashMap<String, String>();
         String name = request.name() == null ? "" : request.name().strip();
         if (name.isEmpty() || name.length() > 100) errors.put("name", "系列名称须为 1～100 字");
+        else if (SoftwareSeries.normalize(name).isEmpty())
+            errors.put("name", "系列名称不能只包含空白或不可见字符");
 
         String description = request.description() == null ? null : request.description().strip();
         if (description != null && description.isEmpty()) description = null;
@@ -105,10 +107,9 @@ public class SeriesService {
             });
         } catch (RuntimeException failure) {
             try { icons.delete(key); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
-            if (status == ContentStatus.PUBLISHED
-                    && failure instanceof DataIntegrityViolationException
-                    && series.existsByPublishedNormalizedName(name.toLowerCase(Locale.ROOT))) {
-                throw new ApiException(HttpStatus.CONFLICT, "SERIES_ALREADY_EXISTS", "同名系列已存在");
+            if (status == ContentStatus.PUBLISHED && failure instanceof DataIntegrityViolationException) {
+                var existing = conflictingSeries(SoftwareSeries.normalize(name), null);
+                if (existing.isPresent()) throw seriesNameConflict(existing.get());
             }
             throw failure;
         }
@@ -182,6 +183,8 @@ public class SeriesService {
                 else {
                     name = text.strip();
                     if (name.isEmpty() || name.length() > 100) errors.put("name", "系列名称须为 1～100 字");
+                    else if (SoftwareSeries.normalize(name).isEmpty())
+                        errors.put("name", "系列名称不能只包含空白或不可见字符");
                 }
             }
             String description = record.getDescription();
@@ -241,9 +244,10 @@ public class SeriesService {
             Instant expected = expectedUpdatedAt(body, errors);
 
             if (!errors.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "请检查输入字段", errors);
-            if (!record.isDraft() && body.containsKey("name")
-                    && series.existsByPublishedNormalizedNameAndIdNot(name.toLowerCase(Locale.ROOT), id))
-                throw new ApiException(HttpStatus.CONFLICT, "SERIES_ALREADY_EXISTS", "同名系列已存在");
+            if (!record.isDraft() && body.containsKey("name")) {
+                var existing = conflictingSeries(SoftwareSeries.normalize(name), id);
+                if (existing.isPresent()) throw seriesNameConflict(existing.get());
+            }
             if (expected != null && !expected.equals(record.getUpdatedAt()))
                 throw new ApiException(HttpStatus.CONFLICT, "CONCURRENT_MODIFICATION", "对象已被其他用户修改，请刷新后重试");
 
@@ -263,8 +267,10 @@ public class SeriesService {
             try {
                 series.saveAndFlush(record);
             } catch (DataIntegrityViolationException failure) {
-                if (!record.isDraft() && series.existsByPublishedNormalizedNameAndIdNot(name.toLowerCase(Locale.ROOT), id))
-                    throw new ApiException(HttpStatus.CONFLICT, "SERIES_ALREADY_EXISTS", "同名系列已存在");
+                if (!record.isDraft()) {
+                    var existing = conflictingSeries(SoftwareSeries.normalize(name), id);
+                    if (existing.isPresent()) throw seriesNameConflict(existing.get());
+                }
                 throw failure;
             }
             var revision = revisions.record(RevisionTargetType.SERIES, id, userId, changes, note);
@@ -282,14 +288,14 @@ public class SeriesService {
             var missing = PublishValidator.seriesMissing(record);
             if (!missing.isEmpty())
                 throw new ApiException(HttpStatus.BAD_REQUEST, "DRAFT_INCOMPLETE", "草稿尚未填写完整", missing);
-            if (series.existsByPublishedNormalizedNameAndIdNot(record.getNormalizedName(), id))
-                throw new ApiException(HttpStatus.CONFLICT, "SERIES_ALREADY_EXISTS", "同名系列已存在");
+            var existing = conflictingSeries(record.getNormalizedName(), id);
+            if (existing.isPresent()) throw seriesNameConflict(existing.get());
             record.publish(Instant.now());
             try {
                 series.saveAndFlush(record);
             } catch (DataIntegrityViolationException failure) {
-                if (series.existsByPublishedNormalizedNameAndIdNot(record.getNormalizedName(), id))
-                    throw new ApiException(HttpStatus.CONFLICT, "SERIES_ALREADY_EXISTS", "同名系列已存在");
+                var conflict = conflictingSeries(record.getNormalizedName(), id);
+                if (conflict.isPresent()) throw seriesNameConflict(conflict.get());
                 throw failure;
             }
             revisions.record(RevisionTargetType.SERIES, id, userId,
@@ -345,6 +351,20 @@ public class SeriesService {
     public byte[] readIcon(UUID id, UUID userId) throws IOException {
         var record = visibility.requireSeries(id, userId);
         return icons.read(record.getIconStorageKey());
+    }
+
+    /** 已发布系列中归一化名称相同的记录，排除自身。 */
+    private Optional<SoftwareSeries> conflictingSeries(String normalizedName, UUID selfId) {
+        return series.findByPublishedNormalizedName(normalizedName)
+                .filter(existing -> selfId == null || !existing.getId().equals(selfId));
+    }
+
+    private ApiException seriesNameConflict(SoftwareSeries existing) {
+        return new ApiException(HttpStatus.CONFLICT, "SERIES_ALREADY_EXISTS", "同名系列已存在",
+                Map.of(),
+                Map.<String, Object>of(
+                        "existingSeriesId", existing.getId().toString(),
+                        "existingSeriesName", existing.getName()));
     }
 
     private void rejectUnknownFields(Map<String, Object> body, Set<String> allowed, Map<String, String> errors) {

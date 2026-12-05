@@ -12,6 +12,17 @@ spring:
   jackson:
     deserialization:
       fail-on-unknown-properties: true
+  mail:
+    host: ${MUSEUM_SMTP_HOST:}
+    port: ${MUSEUM_SMTP_PORT:587}
+    username: ${MUSEUM_SMTP_USERNAME:}
+    password: ${MUSEUM_SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
 
 museum:
   auth:
@@ -27,6 +38,20 @@ museum:
     allowed-origins: ${MUSEUM_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080}
     requests-per-minute: 10
     max-tracked-clients: 10000
+  mail:
+    enabled: ${MUSEUM_MAIL_ENABLED:false}
+    from: ${MUSEUM_MAIL_FROM:no-reply@museum.local}
+    from-name: 数字记忆博物馆
+    # 仅开发使用；生产必须为 false，避免验证码进入 HTTP 响应。
+    dev-echo-code: ${MUSEUM_MAIL_DEV_ECHO_CODE:false}
+  verification:
+    code-ttl: ${MUSEUM_EMAIL_CODE_TTL:10m}
+    resend-interval: ${MUSEUM_EMAIL_RESEND_INTERVAL:60s}
+    max-attempts: 5
+    requests-per-minute: 10
+    max-tracked-clients: 10000
+    # 留空则每次启动随机生成；生产多实例建议固定。
+    code-secret: ${MUSEUM_EMAIL_CODE_SECRET:}
   storage:
     avatars: ${MUSEUM_AVATARS_DIR:./data/uploads/avatars}
 

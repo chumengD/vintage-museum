@@ -31,6 +31,7 @@ export async function request(path, options = {}) {
     error.status = response.status;
     error.code = data.code;
     error.fieldErrors = data.fieldErrors;
+    error.details = data.details;
     if (response.status === 401 && !path.startsWith("/auth/"))
       window.dispatchEvent(new Event("museum:unauthorized"));
     throw error;

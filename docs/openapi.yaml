@@ -4,9 +4,8 @@ info:
   version: 1.0.0
   description: |
     软件历史博物馆（数字记忆博物馆）后端 HTTP 接口。覆盖已实现能力与待实现能力：
-    已实现——注册、登录、会话、退出，系列创建/图标/列表/详情/编辑/删除，版本创建/版本链/详情/编辑/删除，截图上传与读取、收藏、评论与回复、修改历史与贡献者；
-    设计待实现——草稿与发布、个人资料与公开档案、
-    标签与来源与版本图标、修改与找回密码、服务端搜索与统计（标记 `x-implementation-status: design`）。
+    已实现——邮箱验证码、注册、登录、会话、退出，系列创建/图标/列表/详情/编辑/删除，版本创建/版本链/详情/编辑/删除，截图上传与读取、收藏、评论与回复、修改历史与贡献者、草稿与发布、个人资料与公开档案；
+    设计待实现——标签与来源与版本图标、修改与找回密码、服务端搜索与统计（标记 `x-implementation-status: design`）。
 
     ## 通用约定
     - 基地址：开发环境 `http://127.0.0.1:8080`，所有路径以 `/api` 开头，JSON 为 UTF-8。
@@ -57,8 +56,9 @@ paths:
       operationId: registerUser
       summary: 注册
       description: |
-        用户名 + 密码注册，邮箱可选（当前不做邮箱验证）。用户名去首尾空白后必须匹配 `[A-Za-z0-9_]{2,32}`，
-        统一转小写保存；密码按 Unicode 码点计 4～64。同一 IP 每分钟最多 10 次。
+        用户名 + 密码 + 邮箱验证码注册；邮箱必填，需先调用 `/api/auth/email-verification/request` 获取 6 位验证码。
+        用户名去首尾空白后必须匹配 `[A-Za-z0-9_]{2,32}`，统一转小写保存；密码按 Unicode 码点计 4～64；
+        邮箱去空白并转小写，已验证邮箱全局唯一。同一 IP 每分钟最多 10 次。
       x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/OriginHeader'
@@ -72,6 +72,7 @@ paths:
               username: museum_fan
               password: museum-passphrase-2026
               email: museum@example.com
+              code: '123456'
       responses:
         '201':
           description: 注册成功，返回新建用户（不含令牌，需另行登录）
@@ -82,14 +83,19 @@ paths:
               schema: {$ref: '#/components/schemas/AuthUserResponse'}
               example:
                 user: {id: 0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11, username: museum_fan, email: museum@example.com}
-        '400': {$ref: '#/components/responses/ValidationError'}
-        '403': {$ref: '#/components/responses/RequestForbidden'}
-        '409':
-          description: 用户名已存在（`USERNAME_ALREADY_EXISTS`）
+        '400':
+          description: 字段不合法（`VALIDATION_ERROR`）或验证码无效（`VERIFICATION_CODE_INVALID`）
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
-              example: {code: USERNAME_ALREADY_EXISTS, message: 用户名已被占用, requestId: '3f2c9b1e', fieldErrors: {}}
+              example: {code: VERIFICATION_CODE_INVALID, message: 验证码无效或已过期，请重新获取, requestId: '3f2c9b1e', fieldErrors: {}}
+        '403': {$ref: '#/components/responses/RequestForbidden'}
+        '409':
+          description: 用户名或邮箱已存在（`USERNAME_ALREADY_EXISTS` / `EMAIL_ALREADY_EXISTS`）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: EMAIL_ALREADY_EXISTS, message: 该邮箱已被使用, requestId: '3f2c9b1e', fieldErrors: {}}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
 
@@ -127,6 +133,7 @@ paths:
                   id: 0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11
                   username: museum_fan
                   email: museum@example.com
+                  emailVerified: true
                   displayName: 老周
                   bio: 记录和分享软件资料。
                   avatarUrl: null
@@ -161,6 +168,7 @@ paths:
                   id: 0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11
                   username: museum_fan
                   email: museum@example.com
+                  emailVerified: true
                   displayName: 老周
                   bio: 记录和分享软件资料。
                   avatarUrl: null
@@ -192,26 +200,59 @@ paths:
     post:
       tags: [认证]
       operationId: requestEmailVerification
-      summary: 请求邮箱验证
-      description: 设计。向账号当前邮箱发送验证链接（24 小时有效）；同一账号 10 分钟内重复申请返回 429。邮件发送失败也不回显原因，仍返回 202。
-      x-implementation-status: design
-      security: [{cookieAuth: []}]
+      summary: 请求注册邮箱验证码
+      description: |
+        向邮箱发送 6 位数字验证码，用于注册；不需要登录，无论邮箱是否已注册都返回 202，避免账号枚举。
+        验证码 10 分钟有效、一次性使用、最多尝试 5 次；同一邮箱 60 秒内只能申请一次，重新申请使旧码失效。
+        开发配置可用 `devCode` 回显，生产只通过邮件发送。
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/OriginHeader'
         - $ref: '#/components/parameters/AppRequestHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: {type: string, format: email, maxLength: 254, description: 去空白并转小写后校验}
+            example: {email: museum@example.com}
       responses:
-        '202': {description: 已受理（无论是否真正发送）}
+        '202':
+          description: 已受理；开发配置可能额外返回 devCode
+          headers:
+            Cache-Control: {schema: {type: string}, example: 'no-store'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expiresInSeconds, resendAfterSeconds]
+                properties:
+                  expiresInSeconds: {type: integer, example: 600}
+                  resendAfterSeconds: {type: integer, example: 60}
+                  devCode: {type: string, description: 仅开发环境（mail.enabled=false 且 dev-echo-code=true）返回}
+              example: {expiresInSeconds: 600, resendAfterSeconds: 60}
         '400': {$ref: '#/components/responses/ValidationError'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/RequestForbidden'}
-        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429':
+          description: 同一邮箱冷却中或同一 IP 超过限速（`EMAIL_CODE_RATE_LIMITED`），带 `Retry-After`
+          headers:
+            Retry-After: {schema: {type: integer}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: EMAIL_CODE_RATE_LIMITED, message: 请求过于频繁，请稍后再试, requestId: '3f2c9b1e', fieldErrors: {}, details: {retryAfterSeconds: 60}}
 
   /api/auth/email-verification/confirm:
     post:
       tags: [认证]
       operationId: confirmEmailVerification
       summary: 确认邮箱验证
-      description: 设计。邮件链接指向前端页面，由前端把 token 提交到本接口；令牌一次有效，成功写入 `email_verified_at`。
+      description: 设计保留，但当前不采用链接式确认：注册时直接提交 6 位验证码，成功后写入 `email_verified_at`。本接口暂无实现计划。
       x-implementation-status: design
       parameters:
         - $ref: '#/components/parameters/OriginHeader'
@@ -623,7 +664,7 @@ paths:
       summary: 创建系列
       description: |
         multipart：`metadata` 为 JSON part（必填），`icon` 为可选图片 part。
-        `status` 省略或 `PUBLISHED` 时按已发布规则校验：名称小写后唯一，`platforms` 至少一项、最多 6 项且不重复；
+        `status` 省略或 `PUBLISHED` 时按已发布规则校验：名称经 NFKC、去空白与不可见字符并转小写后唯一，`platforms` 至少一项、最多 6 项且不重复；
         `status=DRAFT` 时仅 `name` 必填，简介/分类/平台可缺省，草稿之间不查重。
         图标真实 PNG/JPEG ≤2 MiB、≤2048px，重编码为 PNG 随机命名。创建时写入 `revisionNo=1`、`note=创建`。
       x-implementation-status: implemented
@@ -671,10 +712,18 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/RequestForbidden'}
         '409':
-          description: 同名系列已存在（`SERIES_ALREADY_EXISTS`）
+          description: 同名系列已存在（`SERIES_ALREADY_EXISTS`，`details` 指向已有系列）
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
+              example:
+                code: SERIES_ALREADY_EXISTS
+                message: 同名系列已存在
+                requestId: '3f2c9b1e'
+                fieldErrors: {}
+                details:
+                  existingSeriesId: 0b6f3c1e-8f0a-4f5d-9c3a-2a1f6f0d7c11
+                  existingSeriesName: QQ
         '413': {$ref: '#/components/responses/UploadTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMediaType'}
     get:
@@ -1887,15 +1936,20 @@ components:
           type: object
           additionalProperties: {type: string}
           description: 字段名到错误说明；无字段错误时为 {}
+        details:
+          type: object
+          additionalProperties: true
+          description: 可选的结构化补充信息；同名系列冲突时为 {existingSeriesId, existingSeriesName}
 
     RegisterRequest:
       type: object
       additionalProperties: false
-      required: [username, password]
+      required: [username, password, email, code]
       properties:
         username: {type: string, pattern: '^[A-Za-z0-9_]{2,32}$', description: 2～32 位字母、数字、下划线，统一转小写}
         password: {type: string, minLength: 4, maxLength: 64, format: password, description: 按 Unicode 码点计 4～64}
-        email: {type: string, format: email, maxLength: 254, description: 可选}
+        email: {type: string, format: email, maxLength: 254, description: 必填，去空白并转小写，已验证邮箱全局唯一}
+        code: {type: string, pattern: '^\\d{6}$', description: 6 位邮箱验证码，10 分钟内有效且只能使用一次}
 
     LoginRequest:
       type: object
@@ -1962,6 +2016,7 @@ components:
         id: {type: string, format: uuid}
         username: {type: string}
         email: {type: [string, 'null'], format: email, description: 仅本人接口返回}
+        emailVerified: {type: boolean, description: 邮箱是否已通过验证码确认}
         displayName: {type: [string, 'null']}
         bio: {type: [string, 'null']}
         avatarUrl: {type: [string, 'null']}

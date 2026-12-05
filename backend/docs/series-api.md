@@ -22,7 +22,7 @@ metadata 示例：
 }
 ```
 
-名称去首尾空白后 1～100 个 UTF-16 字符，简介同样处理且为 1～1000 个字符。已发布系列名称按 Locale.ROOT 转小写后唯一（影子列 `published_normalized_name`），QQ 与 qq 冲突；草稿不参与唯一性校验。JSON 拒绝未知字段及错误类型。
+名称去首尾空白后 1～100 个 UTF-16 字符，简介同样处理且为 1～1000 个字符。已发布系列的名称先做 NFKC 兼容归一化，去掉所有空白与零宽、方向控制等不可见格式字符，再按 Locale.ROOT 转小写（影子列 `published_normalized_name`）；因此 `ＱＱ`、`q q`、含零宽字符的 `qq` 与 `QQ` 都视为同名，冲突返回 409 并在 `details` 中给出已有系列。草稿不参与唯一性校验；只由空白或不可见字符组成的名称返回 400。JSON 拒绝未知字段及错误类型。
 
 已实现的可选字段：
 
@@ -93,7 +93,7 @@ const response = await fetch('/api/series', {
 
 ## 错误
 
-沿用现有 code、message、requestId、fieldErrors 格式。
+沿用现有 code、message、requestId、fieldErrors 格式；同名系列冲突额外返回 `details.existingSeriesId` 与 `details.existingSeriesName`，供前端跳转到已有系列。
 
 | 状态 | code | 场景 |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ const response = await fetch('/api/series', {
 | 403 | REQUEST_FORBIDDEN | 来源或自定义头不符合约定 |
 | 403 | NOT_RESOURCE_OWNER | 删除或发布非本人创建/拥有的系列（设计文档） |
 | 404 | SERIES_NOT_FOUND / ICON_NOT_FOUND | 系列或图标不存在 |
-| 409 | SERIES_ALREADY_EXISTS | 同名系列已存在 |
+| 409 | SERIES_ALREADY_EXISTS | 同名系列已存在，`details` 指向已有系列 |
 | 409 | SERIES_NOT_EMPTY | 系列下仍有版本时删除（设计文档） |
 | 409 | CONCURRENT_MODIFICATION | 编辑时 expectedUpdatedAt 不匹配（设计文档） |
 | 413 | UPLOAD_TOO_LARGE | 超过上传大小限制 |

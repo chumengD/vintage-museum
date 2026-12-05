@@ -1,6 +1,6 @@
 import MultiSelectField from "./MultiSelectField";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Markdown from "react-markdown";
 import { categories, platforms } from "../lib/catalog";
 import { api } from "../lib/api";
@@ -29,6 +29,7 @@ export default function CreateForm({ initial = {}, draftId }) {
   });
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
+  const [conflict, setConflict] = useState(null);
   const [busy, setBusy] = useState(false);
   const draft = useDraft("series", draftId);
   const field = (name, value) => setForm((f) => ({ ...f, [name]: value }));
@@ -36,6 +37,7 @@ export default function CreateForm({ initial = {}, draftId }) {
   async function submit(e) {
     e.preventDefault();
     setError("");
+    setConflict(null);
     if (!form.name.trim() || !form.category || !form.platforms.length) {
       setError(t("createSeries.validationBasic"));
       return;
@@ -62,6 +64,7 @@ export default function CreateForm({ initial = {}, draftId }) {
       navigate(`/series/${item.id}`);
     } catch (e) {
       setError(localizeError(e.message));
+      setConflict(e.code === "SERIES_ALREADY_EXISTS" ? e.details : null);
     } finally {
       setBusy(false);
     }
@@ -186,6 +189,14 @@ export default function CreateForm({ initial = {}, draftId }) {
           </section>
         </div>
         <ErrorMessage>{error || draft.error}</ErrorMessage>
+        {conflict?.existingSeriesId && (
+          <p className="my-4">
+            {t("createSeries.duplicateHint", { name: conflict.existingSeriesName })}
+            <Link className="text-link" to={`/series/${conflict.existingSeriesId}`}>
+              {t("createSeries.duplicateLink")}
+            </Link>
+          </p>
+        )}
         {draft.message && (
           <p role="status" className="my-5 text-vermilion">
             {draft.message}

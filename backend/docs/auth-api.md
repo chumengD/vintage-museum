@@ -1,7 +1,7 @@
 # 登录、当前用户和退出
 
-已实现三个接口。登录只接受 username + password，email 是未验证的账号资料。
-注册规则仍为用户名 2～32 位、密码 4～64 个 Unicode 码点。
+已实现三个接口。登录只接受 username + password，不需要邮箱验证码；email 是注册时通过验证码确认过归属的账号资料。
+注册规则为用户名 2～32 位、密码 4～64 个 Unicode 码点，并需要邮箱验证码，见 [注册接口说明](register-api.md)。
 
 ## 在 IDEA 中验证
 
@@ -33,7 +33,8 @@ X-App-Request: museum-web
 }
 ```
 
-用户名去除首尾空白并转为小写，密码保持原样。严格接收这两个字符串字段，不能额外提交 email、id、role 等字段。
+用户名去除首尾空白并转为小写，密码保持原样。严格接收这两个字符串字段，不能额外提交 email、code、id、role 等字段。
+登录不需要邮箱验证码，也不接受用邮箱作为登录标识；邮箱注册只影响账号资料与归属确认。
 后端查询账号并用注册时相同的 Argon2id PasswordEncoder 验证密码。账号不存在时也执行模拟哈希校验。
 账号不存在、密码错误或账号禁用统一返回 401 / INVALID_CREDENTIALS。
 
@@ -45,6 +46,7 @@ X-App-Request: museum-web
     "id": "6d680949-6726-4885-82cd-4bbf18abfb5e",
     "username": "museum_login_01",
     "email": "museum@example.com",
+    "emailVerified": true,
     "displayName": "老周",
     "bio": "记录和分享软件资料。",
     "avatarUrl": null,
@@ -54,7 +56,7 @@ X-App-Request: museum-web
 }
 ```
 
-expiresAt 是 UTC 时间示例，实际为签发时间加 30 分钟。email 可能为 null，也不表示已验证。displayName、bio、avatarUrl 可能为 null：显示名前端口径为「空则回退 username」，头像为空显示占位图。
+expiresAt 是 UTC 时间示例，实际为签发时间加 30 分钟。emailVerified 表示当前邮箱是否通过验证码确认；新注册账号为 true，历史账号可能为 false 或 email 为 null。displayName、bio、avatarUrl 可能为 null：显示名前端口径为「空则回退 username」，头像为空显示占位图。
 响应包含 Cache-Control: no-store，通过 Set-Cookie 写入 JWT；响应体不包含 JWT。
 
 Cookie 名称为 museum_access_token：HttpOnly、SameSite=Lax、Path=/api、Max-Age=1800、不设置 Domain。
@@ -68,7 +70,7 @@ Cookie 名称为 museum_access_token：HttpOnly、SameSite=Lax、Path=/api、Max
 
 无请求体。只从 Cookie 中提取 JWT，不接受 Authorization Bearer、查询参数或请求体中的 token。
 签名及 claims 校验通过后，按 sub 中的 UUID 查询用户，确认存在且处于 ACTIVE 状态。
-返回 200，响应体包含 user（id、username、email、displayName、bio、avatarUrl、createdAt）。资料来自当前数据库，不把 email、username 或资料字段固定在 JWT 中；displayName/bio 为空白时返回 null，avatarUrl 无头像时为 null。email 仅本人可见。
+返回 200，响应体包含 user（id、username、email、emailVerified、displayName、bio、avatarUrl、createdAt）。资料来自当前数据库，不把 email、username 或资料字段固定在 JWT 中；displayName/bio 为空白时返回 null，avatarUrl 无头像时为 null。email 仅本人可见，emailVerified 表示该邮箱是否已验证。
 响应包含 Cache-Control: no-store，不重新写入 Cookie，不延长 JWT 有效期。
 
 浏览器地址栏访问此 GET 接口时，已登录且 Cookie 有效返回用户资料，未登录返回 401。

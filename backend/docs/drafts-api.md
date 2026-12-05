@@ -20,7 +20,7 @@ V9 迁移给 `software_series`、`software_versions` 增加：
 - 系列：新增 `published_normalized_name`，唯一约束 `uk_series_published_name(published_normalized_name)`；草稿该列为 `null`，因此草稿之间、草稿与已发布之间可以同名；发布时写入小写名称，冲突返回 409。
 - 版本：新增 `published_normalized_number`，唯一约束 `uk_versions_published_number(series_id, platform, published_normalized_number)`；草稿该列为 `null`，发布时写入小写版本号，冲突返回 409。
 
-草稿还要表达「五项必须显式选择」中的版本号/时间/图标/截图，V9 同时落地 V12 的最小子集（版本表）：
+草稿还要表达「五项必须显式选择」中的版本号/时间/图标/截图，V9 同时落地后续来源字段所需的最小子集（版本表）：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ V9 迁移给 `software_series`、`software_versions` 增加：
 - `description` 1～1000 字符；
 - `category` 为四个分类代码之一；
 - `platforms` 非空、不重复、≤6；
-- 名称在该状态下的已发布系列中不冲突，冲突返回 409 `SERIES_ALREADY_EXISTS`。
+- 名称在该状态下的已发布系列中不冲突（按 NFKC、去空白与不可见字符、转小写比较），冲突返回 409 `SERIES_ALREADY_EXISTS`，`details` 带已有系列 `existingSeriesId`、`existingSeriesName`。
 
 版本（原型「以下五项都必须设置：提供资料、设置范围，或明确选择暂缺」）：
 
@@ -174,7 +174,7 @@ V9 迁移给 `software_series`、`software_versions` 增加：
 - `SeriesService` / `VersionService` 已按状态分支：创建、编辑、发布、删除、详情、列表、计数、图标、修订、贡献者、截图、评论、收藏均已接入 `ContentVisibility` 与 `PublishValidator`。
 - `GET /api/me/drafts` 已实现，`missingFields` 与发布校验共用 `PublishValidator`，避免前端重复实现规则。
 - 公开列表、统计、收藏、贡献只计入 `PUBLISHED`；本人贡献列表保留草稿并用 `draft` 标记。
-- 仍有后续项：版本自定义图标 `UPLOAD` 未开放；V11 标签/来源字段未落地；搜索与统计接口仍为设计。
+- 仍有后续项：版本自定义图标 `UPLOAD` 未开放；V12 标签/来源字段未落地；搜索与统计接口仍为设计。
 
 ## 前端联调示例
 

@@ -2,6 +2,7 @@ package cn.digitalmemory.museum.series;
 
 import cn.digitalmemory.museum.content.ContentStatus;
 import jakarta.persistence.*;
+import java.text.Normalizer;
 import java.time.Instant;
 import java.util.*;
 
@@ -106,7 +107,18 @@ public class SoftwareSeries {
         public boolean draft() { return status == ContentStatus.DRAFT; }
     }
 
-    private static String normalize(String name) {
-        return name.strip().toLowerCase(Locale.ROOT);
+    /**
+     * 系列名唯一性比较用的归一化：全角/半角等兼容字符统一为 NFKC 形式，
+     * 去掉所有空白与零宽、方向控制等不可见格式字符后转小写。
+     * 例如 “ＱＱ”“q q”“Q（含零宽空格）Q” 都会归一化为 “qq”。
+     */
+    static String normalize(String name) {
+        var text = Normalizer.normalize(name, Normalizer.Form.NFKC);
+        var normalized = new StringBuilder(text.length());
+        text.codePoints()
+                .filter(cp -> Character.getType(cp) != Character.FORMAT)
+                .filter(cp -> !Character.isWhitespace(cp) && !Character.isSpaceChar(cp))
+                .forEach(normalized::appendCodePoint);
+        return normalized.toString().toLowerCase(Locale.ROOT);
     }
 }

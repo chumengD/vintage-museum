@@ -180,8 +180,8 @@ public class ProfileService {
     }
 
     private MeView meView(User user) {
-        return new MeView(user.getId(), user.getUsername(), user.getEmail(), blankToNull(user.getDisplayName()),
-                blankToNull(user.getBio()), avatarUrl(user), user.getCreatedAt());
+        return new MeView(user.getId(), user.getUsername(), user.getEmail(), user.isEmailVerified(),
+                blankToNull(user.getDisplayName()), blankToNull(user.getBio()), avatarUrl(user), user.getCreatedAt());
     }
 
     private Stats stats(UUID userId) {
@@ -215,8 +215,8 @@ public class ProfileService {
     public record PublicUser(UUID id, String username, String displayName, String bio, String avatarUrl,
                              Instant createdAt) {}
 
-    public record MeView(UUID id, String username, String email, String displayName, String bio, String avatarUrl,
-                         Instant createdAt) {}
+    public record MeView(UUID id, String username, String email, boolean emailVerified, String displayName,
+                         String bio, String avatarUrl, Instant createdAt) {}
 
     public record Stats(long publishedVersions, long createdSeries, long favoriteSeries, long favoriteVersions,
                         long comments, long edits) {}

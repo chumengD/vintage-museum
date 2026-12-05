@@ -1,0 +1,42 @@
+@baseUrl = http://127.0.0.1:8080
+@origin = http://localhost:5173
+@email = museum@example.com
+
+### 请求注册验证码：202。开发配置会在响应中返回 devCode，并写入后端日志。
+POST {{baseUrl}}/api/auth/email-verification/request
+Content-Type: application/json
+Origin: {{origin}}
+X-App-Request: museum-web
+
+{
+  "email": "{{email}}"
+}
+
+### 60 秒内重复请求同一邮箱：429 / EMAIL_CODE_RATE_LIMITED，带 Retry-After 和 details.retryAfterSeconds。
+POST {{baseUrl}}/api/auth/email-verification/request
+Content-Type: application/json
+Origin: {{origin}}
+X-App-Request: museum-web
+
+{
+  "email": "{{email}}"
+}
+
+### 邮箱格式不合法：400 / VALIDATION_ERROR。
+POST {{baseUrl}}/api/auth/email-verification/request
+Content-Type: application/json
+Origin: {{origin}}
+X-App-Request: museum-web
+
+{
+  "email": "not-an-email"
+}
+
+### 缺少必要请求头：403 / REQUEST_FORBIDDEN。
+POST {{baseUrl}}/api/auth/email-verification/request
+Content-Type: application/json
+Origin: {{origin}}
+
+{
+  "email": "{{email}}"
+}

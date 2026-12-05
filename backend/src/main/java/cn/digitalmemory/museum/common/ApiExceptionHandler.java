@@ -19,7 +19,8 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     void handleApiException(ApiException exception, HttpServletResponse response) throws IOException {
-        errors.write(response, exception.status().value(), exception.code(), exception.getMessage(), exception.fieldErrors());
+        errors.write(response, exception.status().value(), exception.code(), exception.getMessage(),
+                exception.fieldErrors(), exception.details());
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

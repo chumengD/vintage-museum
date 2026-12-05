@@ -20,7 +20,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     public static final String AUTH_FAILURE_ATTRIBUTE = JwtAuthenticationFilter.class.getName() + ".AUTH_FAILURE";
     private static final Set<String> PUBLIC_AUTH_WRITES = Set.of(
-            "/api/auth/login", "/api/auth/register", "/api/auth/logout");
+            "/api/auth/login", "/api/auth/register", "/api/auth/logout",
+            "/api/auth/email-verification/request");
 
     private final JwtTokenService tokens;
     private final AuthCookies cookies;
