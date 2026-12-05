@@ -12,7 +12,7 @@ test("browse, search, version chain, details and mobile layout", async ({ page }
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /旧时/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /软件.*时光馆/ })).toBeVisible();
   await page.screenshot({
     path: `test-results/home-${info.project.name}.png`,
     fullPage: true,

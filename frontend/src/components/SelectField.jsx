@@ -1,13 +1,16 @@
 import { Select } from "radix-ui";
 import { Check, ChevronDown } from "lucide-react";
+import { useI18n } from "./I18nContext";
+
 export default function SelectField({
   label,
   value,
   onChange,
   options,
-  placeholder = "请选择",
+  placeholder,
   required = false,
 }) {
+  const { t } = useI18n();
   return (
     <div>
       <span className="mb-2 block" id={`label-${label}`}>
@@ -19,7 +22,7 @@ export default function SelectField({
           aria-labelledby={`label-${label}`}
           className="input flex items-center justify-between gap-3 text-left"
         >
-          <Select.Value placeholder={placeholder} />
+          <Select.Value placeholder={placeholder || t("select.defaultPlaceholder")} />
           <Select.Icon>
             <ChevronDown size={17} />
           </Select.Icon>

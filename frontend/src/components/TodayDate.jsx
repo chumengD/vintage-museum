@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import { useI18n } from "./I18nContext";
 
 export default function TodayDate() {
+  const { t } = useI18n();
   const [today, setToday] = useState(() => new Date());
 
   useEffect(() => {
@@ -28,7 +30,12 @@ export default function TodayDate() {
   const day = String(today.getDate()).padStart(2, "0");
   const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${day}`;
   return (
-    <time dateTime={date} aria-label={`今日日期：${date}`} title={date} className="block font-serif text-[88px] leading-tight">
+    <time
+      dateTime={date}
+      aria-label={t("todayDate.aria", { date })}
+      title={date}
+      className="block font-serif text-[88px] leading-tight"
+    >
       {day}
     </time>
   );

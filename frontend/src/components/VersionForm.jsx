@@ -13,6 +13,9 @@ import ImageUpload from "./ImageUpload";
 import MarkdownEditor from "./MarkdownEditor";
 import Modal from "./Modal";
 import { ResourceState, ErrorMessage } from "./Feedback";
+import { VersionSpecimenCard } from "./ArchiveOrnaments";
+import { useI18n } from "./I18nContext";
+
 function FormSection({ number, title, description, children }) {
   return (
     <section className="grid gap-6 border-t border-line py-7 md:grid-cols-[200px_1fr]">
@@ -25,7 +28,9 @@ function FormSection({ number, title, description, children }) {
     </section>
   );
 }
+
 export default function VersionForm({ initial, draftId, editId }) {
+  const { t, tCategory, tPlatform, localizeSeries, localizeError } = useI18n();
   const series = useResource("/series");
   const navigate = useNavigate();
   const draft = useDraft("version", draftId);
@@ -34,25 +39,28 @@ export default function VersionForm({ initial, draftId, editId }) {
     number: "",
     date: "",
     platform: "",
-    screenshots: [],
     images: [],
     caption: "",
     source: "",
     body: "",
+    note: "",
     ...initial,
+    screenshots: editId && !demoMode ? [] : initial.screenshots || [],
     editId,
   });
   const [choose, setChoose] = useState(!initial.seriesId);
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [createdId, setCreatedId] = useState(null);
-  const publication = useRef({ id: null, uploaded: 0 });
+  const [savedId, setSavedId] = useState(null);
+  const submission = useRef({ id: null, uploaded: 0 });
   const field = (name, value) => {
-    if (!publication.current.id) setForm((f) => ({ ...f, [name]: value }));
+    if (!submission.current.id) setForm((f) => ({ ...f, [name]: value }));
   };
-  const selected = series.data?.find((s) => s.id === form.seriesId);
-  const selectedPlatform = form.platform || selected?.platforms[0] || "";
+  const selectedRaw = series.data?.find((s) => s.id === form.seriesId);
+  const selected = selectedRaw ? localizeSeries(selectedRaw) : null;
+  const selectedPlatform = form.platform || selectedRaw?.platforms[0] || "";
+
   async function submit(e) {
     e.preventDefault();
     setError("");
@@ -66,19 +74,20 @@ export default function VersionForm({ initial, draftId, editId }) {
           isNaN(parsedDate) ||
           parsedDate.toISOString().slice(0, 10) !== form.date))
     ) {
-      setError("请选择系列，并填写版本号、有效的发布日期和平台。");
+      setError(t("versionForm.validationFields"));
       return;
     }
     if (!demoMode && (form.body.length > 5000 || form.caption.length > 500)) {
-      setError("正文最多 5000 字，截图说明最多 500 字。");
+      setError(t("versionForm.validationLengths"));
       return;
     }
     setBusy(true);
     try {
-      const data = publication.current.id
-        ? { id: publication.current.id }
+      const method = editId ? (demoMode ? "PUT" : "PATCH") : "POST";
+      const data = submission.current.id
+        ? { id: submission.current.id }
         : await api(editId ? `/versions/${editId}` : "/versions", {
-            method: editId ? "PUT" : "POST",
+            method,
             body: {
               ...form,
               platform: selectedPlatform,
@@ -86,91 +95,99 @@ export default function VersionForm({ initial, draftId, editId }) {
             },
           });
       if (!demoMode) {
-        publication.current.id = data.id;
-        setCreatedId(data.id);
-        while (publication.current.uploaded < form.screenshots.length) {
+        submission.current.id = data.id;
+        setSavedId(data.id);
+        while (submission.current.uploaded < form.screenshots.length) {
           await uploadScreenshot(
             data.id,
-            form.screenshots[publication.current.uploaded],
+            form.screenshots[submission.current.uploaded],
             form.caption,
           );
-          publication.current.uploaded++;
+          submission.current.uploaded++;
         }
       }
       await draft.remove();
       navigate(`/versions/${data.id}`);
     } catch (e) {
+      const msg = localizeError(e.message);
       setError(
-        publication.current.id
-          ? `版本已创建，已上传 ${publication.current.uploaded}/${form.screenshots.length} 张截图。${e.message} 请重试剩余截图，无需再次创建版本。`
-          : e.message,
+        submission.current.id
+          ? t("versionForm.partialUploadError", {
+              status: editId
+                ? t("versionForm.partialSavedEdit")
+                : t("versionForm.partialSavedCreate"),
+              uploaded: submission.current.uploaded,
+              total: form.screenshots.length,
+              message: msg,
+            })
+          : msg,
       );
     } finally {
       setBusy(false);
     }
   }
+
   return (
     <>
       <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
-        <p className="muted">发布内容 / {editId ? "编辑版本" : "新建版本"}</p>
+        <p className="muted">
+          {t("versionForm.breadcrumbPrefix")} /{" "}
+          {editId ? t("versionForm.breadcrumbEdit") : t("versionForm.breadcrumbNew")}
+        </p>
         <div className="flex gap-3">
-          <Link className="button" to="/series/new">
-            切换至创建系列 ↗
+          <Link className="button" to={editId ? `/versions/${editId}` : "/series/new"}>
+            {editId ? t("versionForm.backToVersion") : t("versionForm.switchToSeries")}
           </Link>
           {demoMode && (
             <Link className="button" to="/drafts">
-              我的草稿
+              {t("versionForm.myDrafts")}
             </Link>
           )}
         </div>
       </div>
-      <p className="eyebrow">ACCESSION FORM　 /　 VERSION RECORD</p>
+      <p className="eyebrow">{t("versionForm.eyebrow")}</p>
       <div className="mb-7 mt-4 flex flex-wrap items-end justify-between gap-6">
         <div>
-          <h1 className="text-5xl font-bold">{editId ? "编辑版本" : "发布版本"}</h1>
-          <p className="muted mt-4">为一段软件历史，留下一个可查证的记录。</p>
+          <h1 className="text-5xl font-bold">
+            {editId ? t("versionForm.headingEdit") : t("versionForm.headingNew")}
+          </h1>
+          <p className="muted mt-4">{t("versionForm.subtitle")}</p>
         </div>
-        <div className="max-w-sm border-l-2 border-vermilion pl-5">
-          <p className="font-serif text-lg">由你开始，由大家完善。</p>
-          <p className="muted mt-2">
-            {demoMode
-              ? "发布后支持多人补充与纠正，贡献署名和每次修改都会被保留。"
-              : "记录版本变化，补充界面截图，让软件历史有迹可循。"}
-          </p>
-        </div>
+        <VersionSpecimenCard />
       </div>
       <form onSubmit={submit}>
-        <fieldset disabled={busy || !!createdId}>
+        <fieldset disabled={busy || !!savedId}>
           <FormSection
             number="01"
-            title="选择系列"
-            description="先找到所属系列，让新版本有迹可循。"
+            title={t("versionForm.sec1Title")}
+            description={t("versionForm.sec1Desc")}
           >
             <ResourceState resource={series}>
               {selected && !choose ? (
                 <div className="flex flex-wrap items-center gap-5 border border-ink p-4">
                   <SeriesIcon series={selected} />
                   <div className="flex-1">
-                    <p className="text-xs text-vermilion">所属软件系列 *</p>
+                    <p className="text-xs text-vermilion">{t("versionForm.seriesRequired")}</p>
                     <h3 className="text-2xl">{selected.name}</h3>
                   </div>
                   <p className="muted">
-                    {selected.category} · {selected.count} 个版本
+                    {tCategory(selected.category)} ·{" "}
+                    {t("home.versionsCount", { count: selected.count })}
                   </p>
                   {!editId && (
                     <button className="button" type="button" onClick={() => setChoose(true)}>
-                      更换系列 ▾
+                      {t("versionForm.changeSeries")}
                     </button>
                   )}
                 </div>
               ) : (
                 <SelectField
                   required
-                  label="所属软件系列"
+                  label={t("versionForm.seriesLabel")}
                   value={form.seriesId}
                   options={(series.data || []).map((s) => ({
                     value: s.id,
-                    label: s.name,
+                    label: localizeSeries(s).name,
                   }))}
                   onChange={(v) => {
                     field("seriesId", v);
@@ -184,17 +201,17 @@ export default function VersionForm({ initial, draftId, editId }) {
               )}
             </ResourceState>
           </FormSection>
-          <FormSection number="02" title="版本资料">
+          <FormSection number="02" title={t("versionForm.sec2Title")}>
             <div className="grid gap-5 sm:grid-cols-3">
               <label>
-                版本号 *
+                {t("versionForm.versionNumber")}
                 <input
                   required
                   maxLength={100}
                   className="input mt-2"
                   value={form.number}
                   onChange={(e) => field("number", e.target.value)}
-                  placeholder="例如 3.6"
+                  placeholder={t("versionForm.versionPlaceholder")}
                 />
               </label>
               <DatePicker
@@ -204,30 +221,33 @@ export default function VersionForm({ initial, draftId, editId }) {
               />
               <SelectField
                 required
-                label="适用平台"
+                label={t("versionForm.platformLabel")}
                 value={selectedPlatform}
-                options={selected?.platforms || ["Windows", "macOS", "Linux"]}
+                options={(selectedRaw?.platforms || ["Windows", "macOS", "Linux"]).map((p) => ({
+                  value: p,
+                  label: tPlatform(p),
+                }))}
                 onChange={(v) => field("platform", v)}
               />
             </div>
           </FormSection>
           <FormSection
             number="03"
-            title="图像资料"
-            description="让界面留下来。请为截图附上说明与出处。"
+            title={t("versionForm.sec3Title")}
+            description={t("versionForm.sec3Desc")}
           >
             <div className="grid gap-6 md:grid-cols-[180px_1fr]">
               <div className="md:border-r md:border-line md:pr-6">
-                <p className="mb-3">版本图标</p>
+                <p className="mb-3">{t("versionForm.versionIcon")}</p>
                 {selected && !form.images.length && (
                   <div className="mb-4">
                     <SeriesIcon series={selected} />
-                    <p className="muted mt-2">沿用系列图标</p>
+                    <p className="muted mt-2">{t("versionForm.inheritIcon")}</p>
                   </div>
                 )}
                 {demoMode && (
                   <ImageUpload
-                    label="上传版本图标"
+                    label={t("versionForm.uploadVersionIcon")}
                     value={form.images}
                     onChange={(v) => field("images", v)}
                   />
@@ -236,23 +256,27 @@ export default function VersionForm({ initial, draftId, editId }) {
               <div className="space-y-4">
                 <ImageUpload
                   multiple
-                  label="截图"
+                  label={
+                    editId && !demoMode
+                      ? t("versionForm.addScreenshots")
+                      : t("versionForm.screenshots")
+                  }
                   value={form.screenshots}
                   onChange={(v) => field("screenshots", v)}
                 />
                 <label className="block">
-                  截图说明（可选）
+                  {t("versionForm.captionLabel")}
                   <input
                     className="input mt-2"
                     value={form.caption}
                     maxLength={demoMode ? undefined : 500}
                     onChange={(e) => field("caption", e.target.value)}
-                    placeholder="例如：Windows 下的默认工具栏与起始页"
+                    placeholder={t("versionForm.captionPlaceholder")}
                   />
                 </label>
                 {demoMode && (
                   <label className="block">
-                    资料来源（可选）
+                    {t("versionForm.sourceLabel")}
                     <input
                       className="input mt-2"
                       type="url"
@@ -262,28 +286,40 @@ export default function VersionForm({ initial, draftId, editId }) {
                     />
                   </label>
                 )}
-                {!demoMode && <p className="muted">资料来源请写入正文，版本图标沿用系列图标。</p>}
+                {!demoMode && <p className="muted">{t("versionForm.sourceRealNote")}</p>}
               </div>
             </div>
           </FormSection>
-          <FormSection number="04" title="正文">
+          <FormSection number="04" title={t("versionForm.sec4Title")}>
             <MarkdownEditor
               value={form.body}
               onChange={(v) => field("body", v)}
-              placeholder={
-                "## 版本变化\n\n记录新功能与界面的变化。\n\n## 资料来源\n\n保留可核实的资料链接。\n\n## 个人看法与待确认信息\n\n记录你的使用感受，并将个人回忆与已核实的事实区分开来。"
-              }
+              placeholder={t("versionForm.bodyPlaceholder")}
             />
             <div className="mt-3 flex justify-between gap-3 text-xs text-muted">
-              <p>支持 Markdown · 请保留可核实的资料链接，个人看法请明确标注。</p>
-              <span>{demoMode ? "草稿仅自己可见" : "正文最多 5000 字"}</span>
+              <p>{t("versionForm.markdownHint")}</p>
+              <span>
+                {demoMode ? t("versionForm.draftHintDemo") : t("versionForm.bodyLimitReal")}
+              </span>
             </div>
+            {editId && !demoMode && (
+              <label className="mt-5 block">
+                {t("versionForm.noteLabel")}
+                <input
+                  className="input mt-2"
+                  maxLength={200}
+                  value={form.note}
+                  onChange={(e) => field("note", e.target.value)}
+                  placeholder={t("versionForm.notePlaceholder")}
+                />
+              </label>
+            )}
           </FormSection>
         </fieldset>
         <ErrorMessage>{error || draft.error}</ErrorMessage>
-        {createdId && !busy && (
-          <Link className="text-link block mb-4" to={`/versions/${createdId}`}>
-            查看已发布版本 →
+        {savedId && !busy && (
+          <Link className="text-link mb-4 block" to={`/versions/${savedId}`}>
+            {t("versionForm.viewPublished")}
           </Link>
         )}
         {draft.message && (
@@ -292,14 +328,9 @@ export default function VersionForm({ initial, draftId, editId }) {
           </p>
         )}
         <div className="flex flex-wrap items-center justify-between gap-5 border-t border-ink pt-7">
-          <div>
-            <p className="font-serif text-lg">一份记录，加入共同的记忆。</p>
-            <p className="muted mt-2">
-              {demoMode
-                ? "发布后支持社区共同维护，并保留贡献与修改记录。"
-                : "发布前请核对版本资料与截图。"}
-            </p>
-          </div>
+          <p className="muted">
+            {demoMode ? t("versionForm.footerDemo") : t("versionForm.footerReal")}
+          </p>
           <div className="flex flex-wrap gap-3">
             {demoMode && (
               <button
@@ -308,20 +339,20 @@ export default function VersionForm({ initial, draftId, editId }) {
                 disabled={busy || draft.busy}
                 onClick={() => draft.save(form)}
               >
-                保存草稿
+                {t("createSeries.saveDraft")}
               </button>
             )}
             <button className="button" type="button" onClick={() => setPreview(true)}>
-              预览
+              {t("createSeries.preview")}
             </button>
             <button disabled={busy || draft.busy} className="button button-dark">
               {busy
-                ? "正在保存…"
-                : createdId
-                  ? "重试剩余截图 →"
+                ? t("versionForm.saving")
+                : savedId
+                  ? t("versionForm.retryScreenshots")
                   : editId
-                    ? "保存修改 →"
-                    : "发布版本 →"}
+                    ? t("versionForm.saveEdits")
+                    : t("versionForm.publish")}
             </button>
           </div>
         </div>
@@ -329,18 +360,18 @@ export default function VersionForm({ initial, draftId, editId }) {
       <Modal
         open={preview}
         onOpenChange={setPreview}
-        title={`${selected?.name || "版本预览"} ${form.number}`}
+        title={`${selected?.name || t("versionForm.previewTitle")} ${form.number}`}
         wide
       >
         <div className="p-7">
           <p className="muted">
-            {form.date} / {selectedPlatform}
+            {form.date} / {tPlatform(selectedPlatform)}
           </p>
           {form.screenshots.map((img, i) => (
             <img key={i} src={img.url} alt={img.name} className="my-5 max-h-96 object-contain" />
           ))}
           <div className="prose">
-            <Markdown>{form.body || "正文尚未填写。"}</Markdown>
+            <Markdown>{form.body || t("versionForm.emptyBody")}</Markdown>
           </div>
         </div>
       </Modal>
