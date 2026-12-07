@@ -13,7 +13,6 @@ import {
 import { useEffect, useState } from "react";
 import { useAuth } from "./AuthContext";
 import { useI18n } from "./I18nContext";
-import { demoMode } from "../lib/features";
 import UserAvatar from "./UserAvatar";
 
 export default function Layout() {
@@ -95,9 +94,7 @@ export default function Layout() {
                 ["/favorites", t("nav.favorites"), Star],
                 ["/series/new", t("nav.createSeries"), FolderPlus],
                 ["/drafts", t("nav.drafts"), FileText],
-              ]
-                .filter(([path]) => demoMode || path === "/profile" || path === "/series/new")
-                .map(([path, title, Icon]) => (
+              ].map(([path, title, Icon]) => (
                   <DropdownMenu.Item key={path} asChild>
                     <Link to={path} className="menu-item">
                       <Icon size={17} />

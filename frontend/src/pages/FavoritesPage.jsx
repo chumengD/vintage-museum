@@ -113,10 +113,14 @@ export default function FavoritesPage() {
               </Link>
               <p className="my-3 text-muted">
                 {s.description ||
-                  t("favorites.publishedOn", {
-                    platform: tPlatform(s.platform),
-                    date: s.date,
-                  })}
+                  (s.date
+                    ? t("favorites.publishedOn", {
+                        platform: tPlatform(s.platform),
+                        date: s.date,
+                      })
+                    : t("favorites.publishedPlatformOnly", {
+                        platform: tPlatform(s.platform),
+                      }))}
               </p>
               <p className="text-xs text-muted">
                 {s.category ? tCategory(s.category) : t("favorites.versionArchive")} /{" "}

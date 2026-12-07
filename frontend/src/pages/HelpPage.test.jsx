@@ -36,10 +36,10 @@ describe("HelpPage component and navigation", () => {
     expect(await screen.findByRole("heading", { name: "Help & About" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        /Software Time Gallery is an open UGC \(user-generated content\) platform dedicated to collecting, organizing, and reminiscing/,
+        /Software Museum is an open UGC \(user-generated content\) platform dedicated to collecting, organizing, and reminiscing/,
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /Why Software Time Gallery Exists/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Why Software Museum Exists/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /How to Contribute \(UGC Guide\)/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Browse & Search" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Enrich, Revise & Discuss" })).toBeInTheDocument();

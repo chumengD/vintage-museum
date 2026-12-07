@@ -31,7 +31,7 @@ function FormSection({ number, title, description, children }) {
 
 export default function VersionForm({ initial, draftId, editId }) {
   const { t, tCategory, tPlatform, localizeSeries, localizeError } = useI18n();
-  const series = useResource("/series");
+  const series = useResource("/series?includeVersions=false");
   const navigate = useNavigate();
   const draft = useDraft("version", draftId);
   const [form, setForm] = useState({
@@ -44,10 +44,14 @@ export default function VersionForm({ initial, draftId, editId }) {
     source: "",
     body: "",
     note: "",
+    screenshotsOmitted: false,
     ...initial,
     screenshots: editId && !demoMode ? [] : initial.screenshots || [],
     editId,
   });
+  const [existingScreenshots, setExistingScreenshots] = useState(
+    () => initial.existingScreenshots || [],
+  );
   const [choose, setChoose] = useState(!initial.seriesId);
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
@@ -57,9 +61,49 @@ export default function VersionForm({ initial, draftId, editId }) {
   const field = (name, value) => {
     if (!submission.current.id) setForm((f) => ({ ...f, [name]: value }));
   };
-  const selectedRaw = series.data?.find((s) => s.id === form.seriesId);
+  const selectedRaw = series.data?.find((s) => s.id === form.seriesId) || initial.series || null;
   const selected = selectedRaw ? localizeSeries(selectedRaw) : null;
-  const selectedPlatform = form.platform || selectedRaw?.platforms[0] || "";
+  const selectedPlatform = form.platform || selectedRaw?.platforms?.[0] || "";
+  const isRealDraft = !demoMode && !editId && Boolean(draft.draftId);
+
+  async function handleSaveDraft() {
+    setError("");
+    if (
+      form.date &&
+      (!/^\d{4}-\d{2}-\d{2}$/.test(form.date) ||
+        isNaN(new Date(`${form.date}T00:00:00Z`)) ||
+        new Date(`${form.date}T00:00:00Z`).toISOString().slice(0, 10) !== form.date)
+    ) {
+      setError(t("versionForm.validationFields"));
+      return;
+    }
+    if (!demoMode && (form.body.length > 5000 || form.caption.length > 500)) {
+      setError(t("versionForm.validationLengths"));
+      return;
+    }
+    const saved = await draft.save({ ...form, platform: selectedPlatform });
+    if (!demoMode && saved?.id && form.screenshots.length > 0) {
+      setBusy(true);
+      try {
+        const uploadedItems = [];
+        for (const img of form.screenshots) {
+          const res = await uploadScreenshot(saved.id, img, form.caption);
+          const s = res?.screenshot || {};
+          uploadedItems.push({
+            id: s.id || img.name,
+            url: s.imageUrl || img.url,
+            name: s.caption || img.name || t("versionDetail.defaultScreenshotName"),
+          });
+        }
+        setExistingScreenshots((prev) => [...prev, ...uploadedItems]);
+        setForm((f) => ({ ...f, screenshots: [], screenshotsOmitted: false }));
+      } catch (err) {
+        setError(localizeError(err.message));
+      } finally {
+        setBusy(false);
+      }
+    }
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -83,6 +127,38 @@ export default function VersionForm({ initial, draftId, editId }) {
     }
     setBusy(true);
     try {
+      if (isRealDraft) {
+        if (!submission.current.id) {
+          await api(`/versions/${draft.draftId}`, {
+            method: "PATCH",
+            body: {
+              ...form,
+              platform: selectedPlatform,
+              setScreenshotsOmitted: Boolean(form.screenshotsOmitted),
+              expectedUpdatedAt: undefined,
+            },
+          });
+        }
+        if (form.screenshots.length > 0) {
+          submission.current.id = draft.draftId;
+          setSavedId(draft.draftId);
+          while (submission.current.uploaded < form.screenshots.length) {
+            await uploadScreenshot(
+              draft.draftId,
+              form.screenshots[submission.current.uploaded],
+              form.caption,
+            );
+            submission.current.uploaded++;
+          }
+          submission.current = { id: null, uploaded: 0 };
+          setSavedId(null);
+          setForm((f) => ({ ...f, screenshots: [] }));
+        }
+        await api(`/versions/${draft.draftId}/publish`, { method: "POST" });
+        navigate(`/versions/${draft.draftId}`);
+        return;
+      }
+
       const method = editId ? (demoMode ? "PUT" : "PATCH") : "POST";
       const data = submission.current.id
         ? { id: submission.current.id }
@@ -138,11 +214,9 @@ export default function VersionForm({ initial, draftId, editId }) {
           <Link className="button" to={editId ? `/versions/${editId}` : "/series/new"}>
             {editId ? t("versionForm.backToVersion") : t("versionForm.switchToSeries")}
           </Link>
-          {demoMode && (
-            <Link className="button" to="/drafts">
-              {t("versionForm.myDrafts")}
-            </Link>
-          )}
+          <Link className="button" to="/drafts">
+            {t("versionForm.myDrafts")}
+          </Link>
         </div>
       </div>
       <p className="eyebrow">{t("versionForm.eyebrow")}</p>
@@ -170,11 +244,13 @@ export default function VersionForm({ initial, draftId, editId }) {
                     <p className="text-xs text-vermilion">{t("versionForm.seriesRequired")}</p>
                     <h3 className="text-2xl">{selected.name}</h3>
                   </div>
-                  <p className="muted">
-                    {tCategory(selected.category)} ·{" "}
-                    {t("home.versionsCount", { count: selected.count })}
-                  </p>
-                  {!editId && (
+                  {selected.category && (
+                    <p className="muted">
+                      {tCategory(selected.category)} ·{" "}
+                      {t("home.versionsCount", { count: selected.count ?? 0 })}
+                    </p>
+                  )}
+                  {!editId && !isRealDraft && (
                     <button className="button" type="button" onClick={() => setChoose(true)}>
                       {t("versionForm.changeSeries")}
                     </button>
@@ -223,7 +299,10 @@ export default function VersionForm({ initial, draftId, editId }) {
                 required
                 label={t("versionForm.platformLabel")}
                 value={selectedPlatform}
-                options={(selectedRaw?.platforms || ["Windows", "macOS", "Linux"]).map((p) => ({
+                options={(selectedRaw?.platforms?.length
+                  ? selectedRaw.platforms
+                  : ["Windows", "macOS", "Linux", "Android", "iOS", "其他"]
+                ).map((p) => ({
                   value: p,
                   label: tPlatform(p),
                 }))}
@@ -254,6 +333,23 @@ export default function VersionForm({ initial, draftId, editId }) {
                 )}
               </div>
               <div className="space-y-4">
+                {existingScreenshots.length > 0 && (
+                  <div>
+                    <p className="mb-2 text-xs text-muted">
+                      {t("drafts.existingScreenshots", { count: existingScreenshots.length })}
+                    </p>
+                    <div className="flex flex-wrap gap-3">
+                      {existingScreenshots.map((img, i) => (
+                        <img
+                          key={img.id || i}
+                          src={img.url}
+                          alt={img.name}
+                          className="h-20 w-28 border border-line object-cover"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <ImageUpload
                   multiple
                   label={
@@ -264,6 +360,16 @@ export default function VersionForm({ initial, draftId, editId }) {
                   value={form.screenshots}
                   onChange={(v) => field("screenshots", v)}
                 />
+                {!demoMode && !editId && existingScreenshots.length === 0 && form.screenshots.length === 0 && (
+                  <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.screenshotsOmitted)}
+                      onChange={(e) => field("screenshotsOmitted", e.target.checked)}
+                    />
+                    <span>{t("drafts.screenshotsOmittedLabel")}</span>
+                  </label>
+                )}
                 <label className="block">
                   {t("versionForm.captionLabel")}
                   <input
@@ -324,7 +430,10 @@ export default function VersionForm({ initial, draftId, editId }) {
         )}
         {draft.message && (
           <p role="status" className="mb-5 text-vermilion">
-            {draft.message}
+            {draft.message}{" "}
+            <Link to="/drafts" className="text-link ml-2">
+              {t("drafts.myDraftsLink")}
+            </Link>
           </p>
         )}
         <div className="flex flex-wrap items-center justify-between gap-5 border-t border-ink pt-7">
@@ -332,14 +441,14 @@ export default function VersionForm({ initial, draftId, editId }) {
             {demoMode ? t("versionForm.footerDemo") : t("versionForm.footerReal")}
           </p>
           <div className="flex flex-wrap gap-3">
-            {demoMode && (
+            {(!editId || demoMode) && (
               <button
                 className="button"
                 type="button"
                 disabled={busy || draft.busy}
-                onClick={() => draft.save(form)}
+                onClick={handleSaveDraft}
               >
-                {t("createSeries.saveDraft")}
+                {draft.busy ? t("drafts.saving") : t("createSeries.saveDraft")}
               </button>
             )}
             <button className="button" type="button" onClick={() => setPreview(true)}>
@@ -367,7 +476,7 @@ export default function VersionForm({ initial, draftId, editId }) {
           <p className="muted">
             {form.date} / {tPlatform(selectedPlatform)}
           </p>
-          {form.screenshots.map((img, i) => (
+          {[...existingScreenshots, ...form.screenshots].map((img, i) => (
             <img key={i} src={img.url} alt={img.name} className="my-5 max-h-96 object-contain" />
           ))}
           <div className="prose">
