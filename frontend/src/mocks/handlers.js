@@ -153,6 +153,16 @@ export const authHandlers = [
     await persist();
     return HttpResponse.json({ user: db.profile, expiresIn: 7200 });
   }),
+  http.post("/api/auth/email-verification/request", async ({ request }) => {
+    const { email } = await request.json();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return fail("邮箱格式不正确", 400);
+    }
+    return HttpResponse.json(
+      { expiresInSeconds: 600, resendAfterSeconds: 60, devCode: "123456" },
+      { status: 202 },
+    );
+  }),
   http.post("/api/auth/register", async ({ request }) => {
     const { email, password } = await request.json();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password?.length < 8)
@@ -226,25 +236,133 @@ export const contentHandlers = [
         })
       : fail("请输入有效邮箱。");
   }),
-  http.get("/api/series", () =>
-    HttpResponse.json(
-      db.series.map((s) => ({
-        ...s,
-        searchText: db.versions
-          .filter((v) => v.seriesId === s.id)
-          .map((v) => v.number + " " + v.platform)
-          .join(" "),
-      })),
-    ),
-  ),
+  http.get("/api/series", ({ request }) => {
+    const rawLimit = new URL(request.url).searchParams.get("limit");
+    const limit = rawLimit ? Number.parseInt(rawLimit, 10) : null;
+    let items = db.series.map((s) => ({
+      ...s,
+      searchText: db.versions
+        .filter((v) => v.seriesId === s.id)
+        .map((v) => v.number + " " + v.platform)
+        .join(" "),
+    }));
+    if (Number.isInteger(limit) && limit > 0) {
+      items = [...items]
+        .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""))
+        .slice(0, limit);
+    }
+    return HttpResponse.json(items);
+  }),
   http.get("/api/series/:id", ({ params }) => {
     const s = db.series.find((x) => x.id === params.id);
-    return s
-      ? HttpResponse.json({
-          ...s,
-          versions: db.versions.filter((v) => v.seriesId === s.id),
-        })
-      : fail("未找到该系列。", 404);
+    if (!s) return fail("未找到该系列。", 404);
+    const revs = (db.seriesRevisions || []).filter((r) => r.seriesId === s.id);
+    const contributors = [
+      {
+        id: s.owner === demoUser.id ? db.profile.id : null,
+        displayName: s.owner === demoUser.id ? db.profile.displayName : "馆藏整理组",
+        avatarUrl: s.owner === demoUser.id ? db.profile.avatarUrl || null : null,
+        editCount: 1 + revs.filter((r) => r.authorId === db.profile.id).length,
+        lastEditedAt: s.updatedAt,
+      },
+    ];
+    return HttpResponse.json({
+      ...s,
+      versions: db.versions.filter((v) => v.seriesId === s.id),
+      contributors,
+      totalContributors: contributors.length,
+      favoritedByMe: Boolean(db.session && db.favorites.includes(`series:${s.id}`)),
+      favoriteCount: db.favorites.includes(`series:${s.id}`) ? 1 : 0,
+    });
+  }),
+  http.patch("/api/series/:id", async ({ params, request }) => {
+    const denied = guard();
+    if (denied) return denied;
+    const index = db.series.findIndex((s) => s.id === params.id);
+    if (index < 0) return fail("未找到该系列。", 404);
+    const body = await request.json();
+    const name = body.name?.trim();
+    if (!name || !body.category || !body.platforms?.length) {
+      return fail("请填写名称、分类和适用平台。");
+    }
+    const dup = db.series.find(
+      (s) => s.id !== params.id && s.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (dup) {
+      return HttpResponse.json(
+        {
+          code: "SERIES_ALREADY_EXISTS",
+          message: "该系列已存在，请搜索后添加版本。",
+          details: { existingSeriesId: dup.id, existingSeriesName: dup.name },
+        },
+        { status: 409 },
+      );
+    }
+    const prev = db.series[index];
+    const changes = [];
+    if (name !== prev.name) changes.push({ field: "name", oldValue: prev.name, newValue: name });
+    if ((body.description ?? "") !== (prev.description ?? "")) {
+      changes.push({
+        field: "description",
+        oldValue: prev.description || null,
+        newValue: body.description || null,
+      });
+    }
+    if (body.category !== prev.category) {
+      changes.push({ field: "category", oldValue: prev.category, newValue: body.category });
+    }
+    if (JSON.stringify(body.platforms) !== JSON.stringify(prev.platforms)) {
+      changes.push({
+        field: "platforms",
+        oldValue: (prev.platforms || []).join("、"),
+        newValue: body.platforms.join("、"),
+      });
+    }
+    db.seriesRevisions = db.seriesRevisions || [];
+    if (changes.length) {
+      const nextNo = db.seriesRevisions.filter((r) => r.seriesId === params.id).length + 2;
+      db.seriesRevisions.unshift({
+        id: uid(),
+        seriesId: params.id,
+        revisionNo: nextNo,
+        editorId: db.profile.id,
+        authorId: db.profile.id,
+        author: db.profile.displayName,
+        date: today(),
+        note: body.note?.trim() || null,
+        changes,
+      });
+    }
+    db.series[index] = {
+      ...prev,
+      name,
+      description: body.description ?? prev.description,
+      category: body.category,
+      platforms: body.platforms,
+      ...(body.iconImage !== undefined ? { iconImage: body.iconImage } : {}),
+      icon: name.slice(0, 2),
+      updatedAt: today(),
+    };
+    await persist();
+    return HttpResponse.json(db.series[index]);
+  }),
+  http.get("/api/series/:id/revisions", ({ params }) =>
+    HttpResponse.json((db.seriesRevisions || []).filter((r) => r.seriesId === params.id)),
+  ),
+  http.get("/api/series/:id/contributors", ({ params }) => {
+    const s = db.series.find((x) => x.id === params.id);
+    if (!s) return fail("未找到该系列。", 404);
+    const revs = (db.seriesRevisions || []).filter((r) => r.seriesId === s.id);
+    const items = [
+      {
+        id: s.owner === demoUser.id ? db.profile.id : null,
+        displayName: s.owner === demoUser.id ? db.profile.displayName : "馆藏整理组",
+        avatarUrl: s.owner === demoUser.id ? db.profile.avatarUrl || null : null,
+        editCount: 1 + revs.filter((r) => r.authorId === db.profile.id).length,
+        lastEditedAt: s.updatedAt,
+      },
+    ];
+    return HttpResponse.json({ items, totalContributors: items.length });
   }),
   http.post("/api/series", async ({ request }) => {
     const denied = guard();
@@ -276,6 +394,7 @@ export const contentHandlers = [
     if (db.versions.some((v) => v.seriesId === params.id))
       return fail("请先删除该系列下的所有版本。", 409);
     db.series = db.series.filter((s) => s.id !== params.id);
+    db.favorites = db.favorites.filter((k) => k !== `series:${params.id}`);
     await persist();
     return new HttpResponse(null, { status: 204 });
   }),
@@ -292,6 +411,8 @@ export const contentHandlers = [
       contributors: contributors.items,
       totalContributors: contributors.totalContributors,
       commentCount: db.comments.filter((c) => c.versionId === item.id).length,
+      favoritedByMe: Boolean(db.session && db.favorites.includes(`version:${item.id}`)),
+      favoriteCount: db.favorites.includes(`version:${item.id}`) ? 1 : 0,
     });
   }),
   http.post("/api/versions", async ({ request }) => {
@@ -354,6 +475,7 @@ export const contentHandlers = [
     if (!version) return fail("版本不存在。", 404);
     db.versions = db.versions.filter((v) => v.id !== params.id);
     db.comments = db.comments.filter((c) => c.versionId !== params.id);
+    db.favorites = db.favorites.filter((k) => k !== `version:${params.id}`);
     const series = db.series.find((s) => s.id === version.seriesId);
     if (series && series.count > 0) series.count--;
     await persist();
@@ -393,9 +515,13 @@ export const contentHandlers = [
   http.post("/api/favorites", async ({ request }) => {
     const denied = guard();
     if (denied) return denied;
-    const { key } = await request.json();
-    if (db.favorites.includes(key)) db.favorites = db.favorites.filter((k) => k !== key);
-    else db.favorites.unshift(key);
+    const { key, saved } = await request.json();
+    const shouldSave = typeof saved === "boolean" ? saved : !db.favorites.includes(key);
+    if (shouldSave) {
+      if (!db.favorites.includes(key)) db.favorites.unshift(key);
+    } else {
+      db.favorites = db.favorites.filter((k) => k !== key);
+    }
     await persist();
     return HttpResponse.json({ saved: db.favorites.includes(key) });
   }),
@@ -451,7 +577,44 @@ export const contentHandlers = [
     await persist();
     return new HttpResponse(null, { status: 204 });
   }),
-  http.get("/api/drafts", () => guard() || HttpResponse.json(db.drafts)),
+  http.get("/api/drafts", ({ request }) => {
+    const denied = guard();
+    if (denied) return denied;
+    const url = new URL(request.url);
+    const target = (url.searchParams.get("target") || "ALL").toUpperCase();
+    const filtered = db.drafts
+      .filter((d) =>
+        target === "SERIES"
+          ? d.type === "series"
+          : target === "VERSION"
+            ? d.type === "version"
+            : true,
+      )
+      .map((d) => {
+        const series =
+          d.type === "version" ? db.series.find((s) => s.id === d.data?.seriesId) : null;
+        return {
+          ...d,
+          seriesId: series?.id || d.data?.seriesId || null,
+          seriesName: series?.name || "",
+          category: d.type === "series" ? d.data?.category || "" : series?.category || "",
+          missingFields: d.missingFields || [],
+        };
+      });
+    return HttpResponse.json({
+      items: filtered,
+      page: 0,
+      size: 20,
+      totalElements: filtered.length,
+      totalPages: filtered.length ? 1 : 0,
+    });
+  }),
+  http.get("/api/drafts/:type/:id", ({ params }) => {
+    const denied = guard();
+    if (denied) return denied;
+    const found = db.drafts.find((d) => d.id === params.id && d.type === params.type);
+    return found ? HttpResponse.json(found) : fail("草稿不存在。", 404);
+  }),
   http.get(
     "/api/drafts/:id",
     ({ params }) =>
@@ -468,6 +631,13 @@ export const contentHandlers = [
     db.drafts = [item, ...db.drafts.filter((d) => d.id !== item.id)];
     await persist();
     return HttpResponse.json(item, { status: 201 });
+  }),
+  http.delete("/api/drafts/:type/:id", async ({ params }) => {
+    const denied = guard();
+    if (denied) return denied;
+    db.drafts = db.drafts.filter((d) => d.id !== params.id);
+    await persist();
+    return new HttpResponse(null, { status: 204 });
   }),
   http.delete("/api/drafts/:id", async ({ params }) => {
     const denied = guard();

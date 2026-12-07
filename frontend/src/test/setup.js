@@ -4,11 +4,13 @@ import { cleanup } from "@testing-library/react";
 import { setupServer } from "msw/node";
 import { authHandlers, contentHandlers, resetDatabase } from "../mocks/handlers";
 import { resetLocale } from "../lib/i18n";
+import { clearResourceCache } from "../lib/resource-cache";
 export const server = setupServer(...authHandlers, ...contentHandlers);
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(async () => {
   cleanup();
   server.resetHandlers();
+  clearResourceCache();
   await resetDatabase();
   resetLocale();
   window.history.replaceState({}, "", "/");

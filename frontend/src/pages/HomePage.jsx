@@ -7,9 +7,11 @@ import { useI18n } from "../components/I18nContext";
 export default function HomePage() {
   const navigate = useNavigate();
   const { locale, t, tCategory, localizeSeries } = useI18n();
-  const resource = useResource("/series");
+  const resource = useResource("/series?limit=6");
   const cards = [...(resource.data || [])]
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .sort((a, b) =>
+      (b.updatedAtRaw || b.updatedAt || "").localeCompare(a.updatedAtRaw || a.updatedAt || ""),
+    )
     .slice(0, 6)
     .map(localizeSeries);
 
@@ -20,7 +22,7 @@ export default function HomePage() {
           <h1
             className={`font-serif font-black leading-[1.08] tracking-tight ${
               locale === "en"
-                ? "text-[clamp(36px,6.8vw,108px)]"
+                ? "text-[clamp(48px,7.5vw,120px)]"
                 : "text-[clamp(64px,8.5vw,132px)]"
             }`}
           >

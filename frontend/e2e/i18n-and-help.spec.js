@@ -8,8 +8,8 @@ test("brand renaming and top-right language switcher across routes with reload p
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /软件.*时光馆/ })).toBeVisible();
-  await expect(page.getByText("Software Time Gallery", { exact: true })).toBeVisible();
-  await expect(page.getByText(/Software Time Museum/i)).toHaveCount(0);
+  await expect(page.getByText("Software Museum", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Software Time (Museum|Gallery)/i)).toHaveCount(0);
   await expect(page).toHaveTitle("软件时光馆");
 
   const langBtn = page.getByRole("button", { name: "切换语言为英文" });
@@ -20,8 +20,8 @@ test("brand renaming and top-right language switcher across routes with reload p
   expect(box.y).toBeLessThan(100);
 
   await langBtn.click();
-  await expect(page.getByRole("heading", { name: /Software.*Time Gallery/ })).toBeVisible();
-  await expect(page).toHaveTitle("Software Time Gallery");
+  await expect(page.getByRole("heading", { name: /Software.*Museum/ })).toBeVisible();
+  await expect(page).toHaveTitle("Software Museum");
   expect(await page.evaluate(() => document.documentElement.lang)).toBe("en");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
@@ -33,7 +33,7 @@ test("brand renaming and top-right language switcher across routes with reload p
 
   await page.getByRole("link", { name: /Browse All Series/ }).click();
   await expect(page.getByRole("heading", { name: "Browse All Series", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Software Time Gallery/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Software Museum/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
@@ -93,7 +93,7 @@ test("help page presents UGC mission in both Chinese and English without layout 
   await expect(page.getByRole("heading", { name: "Help & About", exact: true })).toBeVisible();
   await expect(
     page.getByText(
-      /Software Time Gallery is an open UGC \(user-generated content\) platform dedicated to collecting, organizing, and reminiscing/,
+      /Software Museum is an open UGC \(user-generated content\) platform dedicated to collecting, organizing, and reminiscing/,
     ),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: /How to Contribute \(UGC Guide\)/ })).toBeVisible();
@@ -108,7 +108,7 @@ test("help page presents UGC mission in both Chinese and English without layout 
   });
 
   // Navigate to home then back to /help via top-right header Help link
-  await page.getByRole("link", { name: /Software Time Gallery/ }).click();
+  await page.getByRole("link", { name: /Software Museum/ }).click();
   await expect(page).toHaveURL(/\/$/);
   await page.locator("header").getByRole("link", { name: "Help", exact: true }).click();
   await expect(page).toHaveURL(/\/help$/);

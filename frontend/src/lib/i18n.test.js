@@ -39,9 +39,9 @@ describe("i18n unit utilities", () => {
 
   it("defines the official Chinese and English brand names", () => {
     expect(translate("zh", "brand.name")).toBe("软件时光馆");
-    expect(translate("zh", "brand.heroSubtitle")).toBe("Software Time Gallery");
-    expect(translate("zh", "brand.headerMono")).toBe("SOFTWARE TIME GALLERY");
-    expect(translate("en", "brand.name")).toBe("Software Time Gallery");
+    expect(translate("zh", "brand.heroSubtitle")).toBe("Software Museum");
+    expect(translate("zh", "brand.headerMono")).toBe("SOFTWARE MUSEUM");
+    expect(translate("en", "brand.name")).toBe("Software Museum");
   });
 
   it("interpolates template parameters, handles English singular/plural, and falls back safely", () => {
@@ -143,7 +143,7 @@ describe("i18n unit utilities", () => {
       body: expect.stringContaining("Release date verified"),
     });
     expect(localizeDraft("en", { title: "软件时光馆 · 平台筛选交互说明" }).title).toBe(
-      "Software Time Gallery · Platform Filter Notes",
+      "Software Museum · Platform Filter Notes",
     );
     expect(
       localizeProfile("en", {
@@ -157,6 +157,12 @@ describe("i18n unit utilities", () => {
       bio: expect.stringContaining("software archaeology"),
     });
     expect(localizeError("en", "邮箱或密码错误。")).toBe("Incorrect email or password.");
+    expect(localizeError("en", "验证码无效或已过期，请重新获取")).toBe(
+      "Verification code is invalid or expired. Please request a new one.",
+    );
+    expect(localizeError("en", "邮箱格式不正确；验证码必须为 6 位数字")).toBe(
+      "Please enter a valid email address.; Verification code must be 6 digits.",
+    );
     expect(localizeError("en", "Custom backend error")).toBe("Custom backend error");
   });
 });

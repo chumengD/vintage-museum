@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { AlertDialog } from "radix-ui";
 import { useResource } from "../lib/useResource";
 import { api } from "../lib/api";
-import { demoMode } from "../lib/features";
 import { ResourceState, Empty, ErrorMessage } from "../components/Feedback";
 import Modal from "../components/Modal";
 import ProfileEditor from "../components/ProfileEditor";
@@ -251,7 +250,7 @@ export default function ProfilePage() {
                             </span>
                           )}
                           <Link
-                            to={`/versions/${v.id}`}
+                            to={v.draft ? `/publish?draft=${v.id}` : `/versions/${v.id}`}
                             className="min-w-0 flex-1 truncate hover:text-vermilion"
                           >
                             {title} {t("profile.versionArchiveSuffix")}
@@ -262,7 +261,7 @@ export default function ProfilePage() {
                           </span>
                           <div className="flex items-center gap-3 text-xs">
                             <Link
-                              to={`/versions/${v.id}/edit`}
+                              to={v.draft ? `/publish?draft=${v.id}` : `/versions/${v.id}/edit`}
                               className="text-muted underline hover:text-vermilion"
                             >
                               {t("profile.editAction")}
@@ -328,40 +327,26 @@ export default function ProfilePage() {
                       </span>
                     )}
                   </h2>
-                  {demoMode && (
-                    <Link className="text-xs text-muted" to="/drafts">
-                      {t("profile.manageDrafts")}
-                    </Link>
-                  )}
+                  <Link className="text-xs text-muted hover:text-vermilion" to="/drafts">
+                    {t("profile.manageDrafts")}
+                  </Link>
                 </div>
                 <div className="border-t border-ink">
                   {p.drafts?.length ? (
-                    p.drafts.map(localizeDraft).map((d) =>
-                      demoMode ? (
-                        <Link
-                          key={d.id}
-                          to={`${d.type === "series" ? "/series/new" : "/publish"}?draft=${d.id}`}
-                          className="flex items-center gap-4 border-b border-line py-4"
-                        >
-                          <span className="border border-vermilion px-2 text-xs text-vermilion">
-                            {t("profile.draftBadge")}
-                          </span>
-                          <span className="flex-1">{d.title}</span>
-                          <span className="text-xs text-vermilion">{t("drafts.continueEdit")}</span>
-                        </Link>
-                      ) : (
-                        <div
-                          key={d.id}
-                          className="flex items-center gap-4 border-b border-line py-4"
-                        >
-                          <span className="border border-vermilion px-2 text-xs text-vermilion">
-                            {t("profile.draftBadge")}
-                          </span>
-                          <span className="flex-1">{d.title}</span>
-                          {d.updatedAt && <span className="text-xs text-muted">{d.updatedAt}</span>}
-                        </div>
-                      ),
-                    )
+                    p.drafts.map(localizeDraft).map((d) => (
+                      <Link
+                        key={d.id}
+                        to={`${d.type === "series" ? "/series/new" : "/publish"}?draft=${d.id}`}
+                        className="flex flex-wrap items-center gap-4 border-b border-line py-4 hover:text-vermilion"
+                      >
+                        <span className="border border-vermilion px-2 text-xs text-vermilion">
+                          {t("profile.draftBadge")}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">{d.title}</span>
+                        {d.updatedAt && <span className="text-xs text-muted">{d.updatedAt}</span>}
+                        <span className="text-xs text-vermilion">{t("drafts.continueEdit")}</span>
+                      </Link>
+                    ))
                   ) : (
                     <Empty>{t("profile.emptyDrafts")}</Empty>
                   )}
@@ -375,7 +360,14 @@ export default function ProfilePage() {
                     {createdSeries.map(localizeSeries).map((s, i) => (
                       <div key={s.id} className="mb-3 border border-line bg-card p-4">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="eyebrow">{String(i + 1).padStart(2, "0")}</p>
+                          <div className="flex items-center gap-2">
+                            <p className="eyebrow">{String(i + 1).padStart(2, "0")}</p>
+                            {s.draft && (
+                              <span className="border border-vermilion px-1.5 text-[11px] text-vermilion">
+                                {t("profile.draftBadge")}
+                              </span>
+                            )}
+                          </div>
                           {s.role === "CREATOR" && (
                             <AlertDialog.Root>
                               <AlertDialog.Trigger
@@ -410,10 +402,14 @@ export default function ProfilePage() {
                             </AlertDialog.Root>
                           )}
                         </div>
-                        <Link to={`/series/${s.id}`} className="block hover:text-vermilion">
+                        <Link
+                          to={s.draft ? `/series/new?draft=${s.id}` : `/series/${s.id}`}
+                          className="block hover:text-vermilion"
+                        >
                           <h3 className="my-3 text-xl font-bold">{s.name}</h3>
                           <p className="text-xs text-muted">
-                            {tCategory(s.category)} · {t("home.versionsCount", { count: s.count })}{" "}
+                            {s.category ? `${tCategory(s.category)} · ` : ""}
+                            {t("home.versionsCount", { count: s.count })}{" "}
                             <span className="float-right text-vermilion">↗</span>
                           </p>
                         </Link>

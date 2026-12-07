@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { AlertDialog } from "radix-ui";
 import Markdown from "react-markdown";
 import { api } from "../lib/api";
 import { normalizeContributors } from "../lib/backend-api";
@@ -9,7 +10,9 @@ import Modal from "./Modal";
 import BrowserExhibit from "./BrowserExhibit";
 import Comments from "./Comments";
 import UserAvatar from "./UserAvatar";
+import { ErrorMessage } from "./Feedback";
 import { demoMode } from "../lib/features";
+import { useAuth } from "./AuthContext";
 import { useI18n } from "./I18nContext";
 
 function formatRevisionChange(t, change) {
@@ -34,11 +37,16 @@ function formatRevisionChange(t, change) {
 
 export default function VersionContent({ version: rawVersion }) {
   const { t, tPlatform, localizeVersion, localizeAuthor, localizeError } = useI18n();
+  const auth = useAuth();
+  const user = auth?.user;
+  const navigate = useNavigate();
   const v = localizeVersion(rawVersion);
   const [panel, setPanel] = useState(null);
   const [content, setContent] = useState(null);
   const [error, setError] = useState("");
   const [fetchedContributors, setFetchedContributors] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   useEffect(() => {
     if (rawVersion.contributors !== undefined) return;
@@ -72,6 +80,25 @@ export default function VersionContent({ version: rawVersion }) {
   const platformLabel = tPlatform(v.platform);
   const contributors = contributorsState.items;
   const totalContributors = contributorsState.totalContributors || contributors.length;
+  const isCreator = Boolean(
+    user &&
+      ((rawVersion.createdBy && rawVersion.createdBy === user.id) ||
+        (rawVersion.owner && rawVersion.owner === user.id)),
+  );
+  const versionTitle = `${s.name === "Mozilla Firefox" ? "Firefox" : s.name} ${v.number}`.trim();
+
+  async function handleDelete() {
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await api(`/versions/${v.id}`, { method: "DELETE" });
+      navigate(`/series/${s.id}`);
+    } catch (e) {
+      setDeleteError(localizeError(e.message));
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   async function show(type) {
     setPanel(type);
@@ -109,11 +136,52 @@ export default function VersionContent({ version: rawVersion }) {
             {platformLabel}
           </p>
         </div>
-        <FavoriteButton itemKey={`version:${v.id}`} label={t("versionDetail.favoriteLabel")} />
-        <Link className="button button-dark" to={`/versions/${v.id}/edit`}>
-          {t("versionDetail.editButton")}
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <FavoriteButton
+            itemKey={`version:${v.id}`}
+            label={t("versionDetail.favoriteLabel")}
+            initialSaved={rawVersion.favoritedByMe}
+          />
+          <Link className="button button-dark" to={`/versions/${v.id}/edit`}>
+            {t("versionDetail.editButton")}
+          </Link>
+          {isCreator && (
+            <AlertDialog.Root>
+              <AlertDialog.Trigger
+                type="button"
+                disabled={deleting}
+                className="button border-vermilion/60 text-vermilion hover:border-vermilion hover:bg-vermilion hover:text-card"
+              >
+                {t("versionDetail.deleteButton")}
+              </AlertDialog.Trigger>
+              <AlertDialog.Portal>
+                <AlertDialog.Overlay className="fixed inset-0 z-40 bg-ink/45 backdrop-blur-[2px]" />
+                <AlertDialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(460px,calc(100%-32px))] -translate-x-1/2 -translate-y-1/2 border border-ink bg-card p-6 shadow-[8px_8px_0_#1e1d1825]">
+                  <AlertDialog.Title className="font-serif text-2xl">
+                    {t("profile.deleteVersionTitle")}
+                  </AlertDialog.Title>
+                  <AlertDialog.Description className="muted my-4">
+                    {t("profile.deleteVersionDesc", { title: versionTitle })}
+                  </AlertDialog.Description>
+                  <div className="flex justify-end gap-3">
+                    <AlertDialog.Cancel className="button">
+                      {t("profile.keepItem")}
+                    </AlertDialog.Cancel>
+                    <AlertDialog.Action
+                      className="button button-red"
+                      disabled={deleting}
+                      onClick={handleDelete}
+                    >
+                      {deleting ? t("profile.deleting") : t("profile.confirmDelete")}
+                    </AlertDialog.Action>
+                  </div>
+                </AlertDialog.Content>
+              </AlertDialog.Portal>
+            </AlertDialog.Root>
+          )}
+        </div>
       </div>
+      <ErrorMessage>{deleteError}</ErrorMessage>
       <div className="my-6 flex">
         <Link className="button" to={`/series/${s.id}`}>
           {t("versionDetail.backToSeries", { name: s.name })}

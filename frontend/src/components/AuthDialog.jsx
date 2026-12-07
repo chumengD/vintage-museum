@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Tabs, Checkbox } from "radix-ui";
 import { Check, Eye, EyeOff, ArrowRight } from "lucide-react";
 import Modal from "./Modal";
@@ -9,18 +9,38 @@ import { useI18n } from "./I18nContext";
 import { api } from "../lib/api";
 import { demoMode } from "../lib/features";
 
+const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const CODE_PATTERN = /^\d{6}$/;
+
 export default function AuthDialog({ open, onOpenChange }) {
   const { setUser } = useAuth();
   const { t, localizeError } = useI18n();
+  const idPrefix = useId();
+  const usernameId = `${idPrefix}-username`;
+  const emailId = `${idPrefix}-email`;
+  const codeId = `${idPrefix}-code`;
+  const passwordId = `${idPrefix}-password`;
   const [tab, setTab] = useState("login");
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
+  const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  const isCoolingDown = cooldown > 0;
+  useEffect(() => {
+    if (!isCoolingDown) return undefined;
+    const timer = setInterval(() => {
+      setCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isCoolingDown]);
 
   function switchTab(value) {
     setTab(value);
@@ -28,10 +48,59 @@ export default function AuthDialog({ open, onOpenChange }) {
     setMessage("");
   }
 
+  async function sendVerificationCode() {
+    const trimmedEmail = email.trim();
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
+      setError(t("auth.emailInvalidForCode"));
+      setMessage("");
+      return;
+    }
+    setError("");
+    setMessage("");
+    setSendingCode(true);
+    try {
+      const data = await api("/auth/email-verification/request", {
+        method: "POST",
+        body: { email: trimmedEmail },
+      });
+      const resendAfter = Number(data?.resendAfterSeconds) || 60;
+      const expiresIn = Number(data?.expiresInSeconds) || 600;
+      const minutes = Math.max(1, Math.round(expiresIn / 60));
+      setCooldown(resendAfter);
+      setMessage(
+        data?.devCode
+          ? t("auth.codeSentDev", { minutes, code: data.devCode })
+          : t("auth.codeSent", { minutes }),
+      );
+    } catch (e) {
+      const retryAfter = Number(e?.details?.retryAfterSeconds);
+      if (e?.status === 429 && retryAfter > 0) {
+        setCooldown(retryAfter);
+        setError(t("auth.codeCooldown", { seconds: retryAfter }));
+      } else {
+        setError(localizeError(e.message));
+      }
+    } finally {
+      setSendingCode(false);
+    }
+  }
+
   async function submit(e) {
     e.preventDefault();
     setError("");
     setMessage("");
+    const trimmedEmail = email.trim();
+    const trimmedCode = code.trim();
+    if (tab === "register" && !demoMode) {
+      if (!EMAIL_PATTERN.test(trimmedEmail)) {
+        setError(t("auth.emailInvalidForCode"));
+        return;
+      }
+      if (!CODE_PATTERN.test(trimmedCode)) {
+        setError(t("auth.codeInvalidFormat"));
+        return;
+      }
+    }
     setBusy(true);
     try {
       if (tab === "reset") {
@@ -45,14 +114,21 @@ export default function AuthDialog({ open, onOpenChange }) {
           method: "POST",
           body: demoMode
             ? { email, password }
-            : { username, password, ...(email.trim() ? { email: email.trim() } : {}) },
+            : {
+                username: username.trim(),
+                password,
+                email: trimmedEmail,
+                code: trimmedCode,
+              },
         });
+        setCode("");
+        setCooldown(0);
         setTab("login");
         setMessage(demoMode ? t("auth.registeredDemo") : t("auth.registeredReal"));
       } else {
         const data = await api("/auth/login", {
           method: "POST",
-          body: demoMode ? { email, password } : { username, password },
+          body: demoMode ? { email, password } : { username: username.trim(), password },
         });
         setUser(data.user);
         setPassword("");
@@ -64,6 +140,9 @@ export default function AuthDialog({ open, onOpenChange }) {
       setBusy(false);
     }
   }
+
+  const emailStep = demoMode ? "01" : "02";
+  const passwordStep = !demoMode && tab === "register" ? "04" : "02";
 
   return (
     <Modal
@@ -114,9 +193,15 @@ export default function AuthDialog({ open, onOpenChange }) {
             <Tabs.Content value={tab}>
               <form onSubmit={submit}>
                 {!demoMode && (
-                  <label className="mb-4 block">
-                    <span className="mb-2 block">{t("auth.username")}</span>
+                  <div className="mb-4">
+                    <div className="mb-2 flex items-baseline">
+                      <span aria-hidden="true" className="mr-3 font-mono text-vermilion">
+                        01
+                      </span>
+                      <label htmlFor={usernameId}>{t("auth.username")}</label>
+                    </div>
                     <input
+                      id={usernameId}
                       className="input"
                       autoComplete="username"
                       required
@@ -127,38 +212,86 @@ export default function AuthDialog({ open, onOpenChange }) {
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder={t("auth.usernamePlaceholder")}
                     />
-                  </label>
+                  </div>
                 )}
                 {(demoMode || tab === "register") && (
-                  <label className="mb-4 block">
-                    <span className="mb-2 block">
-                      <span className="mr-3 font-mono text-vermilion">01</span>
-                      {demoMode ? t("auth.email") : t("auth.emailOptional")}
-                    </span>
+                  <div className="mb-4">
+                    <div className="mb-2 flex items-baseline">
+                      <span aria-hidden="true" className="mr-3 font-mono text-vermilion">
+                        {emailStep}
+                      </span>
+                      <label htmlFor={emailId}>{t("auth.email")}</label>
+                    </div>
                     <input
+                      id={emailId}
                       className="input"
                       type="email"
                       autoComplete="email"
-                      required={demoMode}
+                      required
                       maxLength={254}
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        if (cooldown > 0) setCooldown(0);
+                      }}
                       placeholder="name@example.com"
                     />
-                  </label>
+                  </div>
+                )}
+                {!demoMode && tab === "register" && (
+                  <div className="mb-4">
+                    <div className="mb-2 flex items-baseline">
+                      <span aria-hidden="true" className="mr-3 font-mono text-vermilion">
+                        03
+                      </span>
+                      <label htmlFor={codeId}>{t("auth.verificationCode")}</label>
+                    </div>
+                    <div className="flex items-stretch gap-2">
+                      <input
+                        id={codeId}
+                        className="input min-w-0 flex-1 font-mono tracking-[0.2em]"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        required
+                        maxLength={6}
+                        value={code}
+                        onChange={(e) => setCode(e.target.value.replace(/\s+/g, "").slice(0, 6))}
+                        placeholder={t("auth.verificationCodePlaceholder")}
+                      />
+                      <button
+                        type="button"
+                        className="button shrink-0 whitespace-nowrap px-4"
+                        disabled={sendingCode || cooldown > 0 || busy}
+                        onClick={sendVerificationCode}
+                      >
+                        {sendingCode
+                          ? t("auth.sendingCode")
+                          : cooldown > 0
+                            ? t("auth.resendCodeCountdown", { seconds: cooldown })
+                            : t("auth.sendCode")}
+                      </button>
+                    </div>
+                  </div>
                 )}
                 {tab !== "reset" && (
-                  <label className="mb-5 block">
-                    <span className="mb-2 block">
-                      <span className="mr-3 font-mono text-vermilion">02</span>
-                      {tab === "register" ? t("auth.passwordSet") : t("auth.passwordLogin")}
-                    </span>
+                  <div className="mb-5">
+                    <div className="mb-2 flex items-baseline">
+                      <span aria-hidden="true" className="mr-3 font-mono text-vermilion">
+                        {passwordStep}
+                      </span>
+                      <label htmlFor={passwordId}>
+                        {tab === "register" ? t("auth.passwordSet") : t("auth.passwordLogin")}
+                      </label>
+                    </div>
                     <span className="relative block">
                       <input
+                        id={passwordId}
                         className="input pr-14"
                         type={visible ? "text" : "password"}
                         autoComplete={tab === "register" ? "new-password" : "current-password"}
-                        minLength={demoMode && tab === "register" ? 8 : undefined}
+                        minLength={tab === "register" ? (demoMode ? 8 : 4) : undefined}
+                        maxLength={tab === "register" && !demoMode ? 64 : undefined}
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
@@ -179,7 +312,7 @@ export default function AuthDialog({ open, onOpenChange }) {
                         {visible ? <Eye size={20} /> : <EyeOff size={20} />}
                       </button>
                     </span>
-                  </label>
+                  </div>
                 )}
                 {demoMode && tab === "login" && (
                   <div className="mb-5 flex flex-wrap items-center justify-between gap-2">

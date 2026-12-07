@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { api } from "./api";
+import { demoMode } from "./features";
 import { useI18n } from "../components/I18nContext";
 
 export function useDraft(type, initialId) {
   const { t, localizeError } = useI18n();
-  const [draftId, setDraftId] = useState(initialId);
+  const [draftId, setDraftId] = useState(initialId || null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -17,7 +18,7 @@ export function useDraft(type, initialId) {
       const draft = await api("/drafts", {
         method: "POST",
         body: {
-          id: draftId,
+          id: draftId || undefined,
           type,
           data,
           title: data.name || data.number || t("drafts.untitled"),
@@ -25,16 +26,21 @@ export function useDraft(type, initialId) {
       });
       setDraftId(draft.id);
       setMessage(t("drafts.savedMessage"));
+      return draft;
     } catch (e) {
       setError(localizeError(e.message));
+      return null;
     } finally {
       setBusy(false);
     }
   }
 
   async function remove() {
-    if (draftId) await api(`/drafts/${draftId}`, { method: "DELETE" });
+    if (!draftId) return;
+    if (demoMode) {
+      await api(`/drafts/${draftId}`, { method: "DELETE" });
+    }
   }
 
-  return { save, remove, message, error, busy };
+  return { draftId, save, remove, message, error, busy };
 }

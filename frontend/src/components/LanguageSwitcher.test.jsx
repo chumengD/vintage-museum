@@ -16,7 +16,7 @@ describe("Language switcher and English localization", () => {
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: /软件.*时光馆/ })).toBeInTheDocument();
-    expect(screen.getByText("Software Time Gallery")).toBeInTheDocument();
+    expect(screen.getByText("Software Museum")).toBeInTheDocument();
     expect(document.documentElement.lang).toBe("zh-CN");
     expect(document.title).toBe("软件时光馆");
 
@@ -25,13 +25,13 @@ describe("Language switcher and English localization", () => {
     await user.click(switchToEn);
 
     expect(
-      await screen.findByRole("heading", { name: /Software.*Time Gallery/ }),
+      await screen.findByRole("heading", { name: /Software.*Museum/ }),
     ).toBeInTheDocument();
     expect(document.documentElement.lang).toBe("en");
-    expect(document.title).toBe("Software Time Gallery");
+    expect(document.title).toBe("Software Museum");
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en");
     expect(screen.getByRole("link", { name: /Browse All Series/ })).toBeInTheDocument();
-    expect(screen.getByText(/Software Time Gallery · Maintained by the community/)).toBeInTheDocument();
+    expect(screen.getByText(/Software Museum · Maintained by the community/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
 
     const switchToZh = screen.getByRole("button", { name: "Switch language to Chinese" });
@@ -50,7 +50,7 @@ describe("Language switcher and English localization", () => {
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "Browse All Series" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Software Time Gallery/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Software Museum/ })).toBeInTheDocument();
     expect(await screen.findByText("Mozilla Firefox")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Graphics & Design/ }));
@@ -72,8 +72,8 @@ describe("Language switcher and English localization", () => {
     await user.click(await screen.findByRole("button", { name: "Sign in" }));
     const dialog = screen.getByRole("dialog", { name: "Account" });
     expect(dialog).toBeInTheDocument();
-    await user.type(within(dialog).getByLabelText(/Email Address/), "museum@example.com");
-    await user.type(within(dialog).getByLabelText(/02\s*Password/), "wrong");
+    await user.type(within(dialog).getByLabelText("Email Address"), "museum@example.com");
+    await user.type(within(dialog).getByLabelText("Password"), "wrong");
     await user.click(within(dialog).getByRole("button", { name: /^Sign in$/ }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Incorrect email or password.",

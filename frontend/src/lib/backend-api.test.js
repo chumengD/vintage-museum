@@ -57,6 +57,145 @@ describe("Spring Boot API contract", () => {
     );
   });
 
+  it("requests email verification codes, registers with code, and preserves emailVerified on /auth/me", async () => {
+    let cooldownHit = false;
+    server.use(
+      http.post("/api/auth/email-verification/request", async ({ request }) => {
+        expect(request.headers.get("X-App-Request")).toBe("museum-web");
+        const body = await request.json();
+        if (body.email === "cool@example.com") {
+          cooldownHit = true;
+          return HttpResponse.json(
+            {
+              code: "EMAIL_CODE_RATE_LIMITED",
+              message: "验证码发送过于频繁，请稍后重试",
+              details: { retryAfterSeconds: 42 },
+            },
+            { status: 429 },
+          );
+        }
+        expect(body).toEqual({ email: "museum@example.com" });
+        return HttpResponse.json(
+          { expiresInSeconds: 600, resendAfterSeconds: 60, devCode: "654321" },
+          { status: 202 },
+        );
+      }),
+      http.post("/api/auth/register", async ({ request }) => {
+        expect(request.headers.get("X-App-Request")).toBe("museum-web");
+        const body = await request.json();
+        if (body.code === "000000") {
+          return HttpResponse.json(
+            { code: "VERIFICATION_CODE_INVALID", message: "验证码无效或已过期，请重新获取" },
+            { status: 400 },
+          );
+        }
+        if (body.email === "taken@example.com") {
+          return HttpResponse.json(
+            { code: "EMAIL_ALREADY_EXISTS", message: "该邮箱已被注册" },
+            { status: 409 },
+          );
+        }
+        expect(body).toEqual({
+          username: "archivist",
+          password: "secret",
+          email: "museum@example.com",
+          code: "654321",
+        });
+        return HttpResponse.json(
+          { id: "u-new", username: "archivist", email: "museum@example.com" },
+          { status: 201 },
+        );
+      }),
+      http.get("/api/auth/me", () =>
+        HttpResponse.json({
+          user: {
+            id: "u-new",
+            username: "archivist",
+            email: "museum@example.com",
+            emailVerified: true,
+          },
+        }),
+      ),
+    );
+
+    const codeRes = await backendApi("/auth/email-verification/request", {
+      method: "POST",
+      body: { email: "museum@example.com" },
+    });
+    expect(codeRes).toEqual({
+      expiresInSeconds: 600,
+      resendAfterSeconds: 60,
+      devCode: "654321",
+    });
+
+    await expect(
+      backendApi("/auth/email-verification/request", {
+        method: "POST",
+        body: { email: "cool@example.com" },
+      }),
+    ).rejects.toMatchObject({
+      status: 429,
+      code: "EMAIL_CODE_RATE_LIMITED",
+      details: { retryAfterSeconds: 42 },
+    });
+    expect(cooldownHit).toBe(true);
+
+    await expect(
+      backendApi("/auth/register", {
+        method: "POST",
+        body: {
+          username: "archivist",
+          password: "secret",
+          email: "museum@example.com",
+          code: "000000",
+        },
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "VERIFICATION_CODE_INVALID",
+      message: "验证码无效或已过期，请重新获取",
+    });
+
+    await expect(
+      backendApi("/auth/register", {
+        method: "POST",
+        body: {
+          username: "archivist",
+          password: "secret",
+          email: "taken@example.com",
+          code: "654321",
+        },
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "EMAIL_ALREADY_EXISTS",
+      message: "该邮箱已被注册",
+    });
+
+    const registered = await backendApi("/auth/register", {
+      method: "POST",
+      body: {
+        username: "archivist",
+        password: "secret",
+        email: "museum@example.com",
+        code: "654321",
+      },
+    });
+    expect(registered).toEqual({
+      id: "u-new",
+      username: "archivist",
+      email: "museum@example.com",
+    });
+
+    const me = await backendApi("/auth/me");
+    expect(me.user).toMatchObject({
+      id: "u-new",
+      displayName: "archivist",
+      email: "museum@example.com",
+      emailVerified: true,
+    });
+  });
+
   it("collects every series and version page and maps backend enums", async () => {
     server.use(
       http.get("/api/series", ({ request }) =>
@@ -87,6 +226,42 @@ describe("Spring Boot API contract", () => {
       count: 2,
     });
     expect(items[0].versions[0]).toMatchObject({ date: "", number: "1.0", body: "正文" });
+  });
+
+  it("avoids N+1 version fetches for includeVersions=false and limits homepage version fetches to top 6 non-empty series", async () => {
+    const versionCalls = [];
+    const tenSeries = Array.from({ length: 10 }, (_, idx) => ({
+      ...series,
+      id: `s${idx + 1}`,
+      name: `软件 ${idx + 1}`,
+      versionCount: idx === 9 ? 0 : 2,
+      updatedAt: `2026-12-${String(idx + 1).padStart(2, "0")}T12:00:00Z`,
+    }));
+
+    server.use(
+      http.get("/api/series", () => listing(tenSeries, 1)),
+      http.get("/api/series/:id/versions", ({ params }) => {
+        versionCalls.push(params.id);
+        return listing([
+          { ...version, id: `v-${params.id}`, seriesId: params.id, releaseDate: "2008-05-01" },
+        ]);
+      }),
+    );
+
+    // Directory / VersionForm query fetches zero version lists and uses backend versionCount.
+    const light = await backendApi("/series?includeVersions=false");
+    expect(light).toHaveLength(10);
+    expect(light[0].count).toBe(2);
+    expect(light[9].count).toBe(0);
+    expect(versionCalls).toEqual([]);
+
+    // Homepage query selects the 6 most recently updated series (s10..s5), skips s10 (versionCount=0),
+    // and only fetches versions for s9, s8, s7, s6, s5 (5 requests instead of 10).
+    const top6 = await backendApi("/series?limit=6");
+    expect(top6.map((s) => s.id)).toEqual(["s10", "s9", "s8", "s7", "s6", "s5"]);
+    expect(top6[0].years).toBe("年代待补充");
+    expect(top6[1].years).toBe("2008");
+    expect(versionCalls.sort()).toEqual(["s5", "s6", "s7", "s8", "s9"]);
   });
 
   it("creates multipart metadata and icon without sending unsupported fields", async () => {
@@ -637,6 +812,391 @@ describe("Spring Boot API contract", () => {
     });
   });
 
+  it("manages series and version drafts: list, create, update, load, publish, and delete", async () => {
+    const seriesId = "33333333-3333-3333-3333-333333333333";
+    const versionId = "44444444-4444-4444-4444-444444444444";
+    let deletedSeries = false;
+    let deletedVersion = false;
+
+    const spy = vi.spyOn(globalThis, "fetch");
+    await expect(
+      backendApi("/drafts", { method: "POST", body: { type: "series", data: { name: "   " } } }),
+    ).rejects.toMatchObject({ status: 400, code: "VALIDATION_ERROR" });
+    await expect(
+      backendApi("/drafts", { method: "POST", body: { type: "version", data: { seriesId: "" } } }),
+    ).rejects.toMatchObject({ status: 400, code: "VALIDATION_ERROR" });
+    await expect(backendApi("/drafts/series/not-a-uuid")).rejects.toMatchObject({ status: 404 });
+    await expect(backendApi("/drafts/version/not-a-uuid")).rejects.toMatchObject({ status: 404 });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+
+    // Create new series draft (multipart with status=DRAFT and nullable optional fields).
+    const createSeriesSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async (url, options) => {
+        expect(url).toBe("/api/series");
+        expect(options.method).toBe("POST");
+        const meta = JSON.parse(await readBlob(options.body.get("metadata")));
+        expect(meta).toEqual({
+          name: "草稿浏览器",
+          description: null,
+          category: null,
+          platforms: [],
+          status: "DRAFT",
+        });
+        return HttpResponse.json(
+          {
+            series: {
+              id: seriesId,
+              name: "草稿浏览器",
+              description: null,
+              category: null,
+              platforms: [],
+              iconUrl: null,
+              status: "DRAFT",
+              updatedAt: "2026-12-05T01:00:00Z",
+            },
+          },
+          { status: 201 },
+        );
+      });
+
+    const createdSeriesDraft = await backendApi("/drafts", {
+      method: "POST",
+      body: { type: "series", data: { name: "草稿浏览器", description: "", category: "", platforms: [] } },
+    });
+    expect(createdSeriesDraft).toMatchObject({
+      id: seriesId,
+      type: "series",
+      status: "DRAFT",
+      data: { name: "草稿浏览器", description: "", category: "", platforms: [] },
+    });
+    createSeriesSpy.mockRestore();
+
+    server.use(
+      http.get("/api/me/drafts", ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        expect(params.get("target")).toBe("VERSION");
+        expect(params.get("page")).toBe("0");
+        return HttpResponse.json({
+          items: [
+            {
+              targetType: "VERSION",
+              id: versionId,
+              title: "未命名版本",
+              series: { id: seriesId, name: "草稿浏览器" },
+              category: "BROWSER",
+              updatedAt: "2026-12-05T02:00:00Z",
+              missingFields: ["versionNumber", "screenshots"],
+            },
+          ],
+          page: 0,
+          size: 20,
+          totalElements: 1,
+          totalPages: 1,
+        });
+      }),
+      http.patch(`/api/series/${seriesId}`, async ({ request }) => {
+        expect(await request.json()).toEqual({
+          name: "草稿浏览器",
+          description: "补齐简介",
+          category: "BROWSER",
+          platforms: ["WINDOWS"],
+        });
+        return HttpResponse.json({
+          series: {
+            id: seriesId,
+            name: "草稿浏览器",
+            description: "补齐简介",
+            category: "BROWSER",
+            platforms: ["WINDOWS"],
+            iconUrl: null,
+            status: "DRAFT",
+            updatedAt: "2026-12-05T02:30:00Z",
+          },
+          revision: { revisionNo: 2 },
+        });
+      }),
+      http.get(`/api/series/${seriesId}`, () =>
+        HttpResponse.json({
+          series: {
+            id: seriesId,
+            name: "草稿浏览器",
+            description: "补齐简介",
+            category: "BROWSER",
+            platforms: ["WINDOWS"],
+            iconUrl: null,
+            status: "DRAFT",
+            updatedAt: "2026-12-05T02:30:00Z",
+          },
+        }),
+      ),
+      http.post(`/api/series/${seriesId}/publish`, () =>
+        HttpResponse.json({
+          series: {
+            id: seriesId,
+            name: "草稿浏览器",
+            description: "补齐简介",
+            category: "BROWSER",
+            platforms: ["WINDOWS"],
+            iconUrl: null,
+            status: "PUBLISHED",
+            updatedAt: "2026-12-05T03:00:00Z",
+          },
+        }),
+      ),
+      http.post(`/api/series/${seriesId}/versions`, async ({ request }) => {
+        expect(await request.json()).toEqual({
+          versionNumber: null,
+          platform: "WINDOWS",
+          releaseDate: null,
+          description: "草稿正文",
+          numberStatus: "EXACT",
+          dateStatus: "UNKNOWN",
+          iconChoice: "INHERIT",
+          screenshotsOmitted: false,
+          status: "DRAFT",
+        });
+        return HttpResponse.json(
+          {
+            version: {
+              id: versionId,
+              seriesId,
+              versionNumber: null,
+              platform: "WINDOWS",
+              releaseDate: null,
+              description: "草稿正文",
+              status: "DRAFT",
+              screenshotsOmitted: false,
+              updatedAt: "2026-12-05T03:10:00Z",
+            },
+          },
+          { status: 201 },
+        );
+      }),
+      http.get(`/api/versions/${versionId}`, () =>
+        HttpResponse.json({
+          version: {
+            id: versionId,
+            seriesId,
+            versionNumber: "1.0",
+            platform: "WINDOWS",
+            releaseDate: null,
+            description: "草稿正文",
+            status: "DRAFT",
+            screenshotsOmitted: true,
+            updatedAt: "2026-12-05T03:20:00Z",
+          },
+          series: { id: seriesId, name: "草稿浏览器", iconUrl: null },
+        }),
+      ),
+      http.get(`/api/versions/${versionId}/screenshots`, () =>
+        listing([{ id: "shot-1", imageUrl: "/api/screenshots/shot-1/image", caption: "主窗口" }]),
+      ),
+      http.patch(`/api/versions/${versionId}`, async ({ request }) => {
+        expect(await request.json()).toMatchObject({
+          versionNumber: "1.0",
+          platform: "WINDOWS",
+          releaseDate: null,
+          description: "草稿正文",
+          screenshotsOmitted: true,
+        });
+        return HttpResponse.json({
+          version: {
+            id: versionId,
+            seriesId,
+            versionNumber: "1.0",
+            platform: "WINDOWS",
+            releaseDate: null,
+            description: "草稿正文",
+            status: "DRAFT",
+            screenshotsOmitted: true,
+            updatedAt: "2026-12-05T03:20:00Z",
+          },
+        });
+      }),
+      http.post(`/api/versions/${versionId}/publish`, () =>
+        HttpResponse.json({
+          version: {
+            id: versionId,
+            seriesId,
+            versionNumber: "1.0",
+            platform: "WINDOWS",
+            releaseDate: null,
+            description: "草稿正文",
+            status: "PUBLISHED",
+            screenshotsOmitted: true,
+            updatedAt: "2026-12-05T03:30:00Z",
+          },
+        }),
+      ),
+      http.delete(`/api/series/${seriesId}`, () => {
+        deletedSeries = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.delete(`/api/versions/${versionId}`, () => {
+        deletedVersion = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const draftList = await backendApi("/drafts?target=VERSION&page=0&size=20");
+    expect(draftList.totalElements).toBe(1);
+    expect(draftList.items[0]).toMatchObject({
+      id: versionId,
+      type: "version",
+      title: "草稿浏览器 未命名版本",
+      seriesName: "草稿浏览器",
+      category: "网络浏览",
+      missingFields: ["versionNumber", "screenshots"],
+    });
+
+    const updatedSeriesDraft = await backendApi("/drafts", {
+      method: "POST",
+      body: {
+        id: seriesId,
+        type: "series",
+        data: { name: "草稿浏览器", description: "补齐简介", category: "网络浏览", platforms: ["Windows"] },
+      },
+    });
+    expect(updatedSeriesDraft.data).toMatchObject({
+      category: "网络浏览",
+      platforms: ["Windows"],
+    });
+
+    const loadedSeriesDraft = await backendApi(`/drafts/series/${seriesId}`);
+    expect(loadedSeriesDraft).toMatchObject({ id: seriesId, type: "series", status: "DRAFT" });
+
+    const publishedSeries = await backendApi(`/series/${seriesId}/publish`, { method: "POST" });
+    expect(publishedSeries.status).toBe("PUBLISHED");
+
+    const createdVersionDraft = await backendApi("/drafts", {
+      method: "POST",
+      body: {
+        type: "version",
+        data: { seriesId, number: "", platform: "Windows", date: "", body: "草稿正文", screenshotsOmitted: false },
+      },
+    });
+    expect(createdVersionDraft).toMatchObject({ id: versionId, type: "version", status: "DRAFT" });
+
+    const loadedVersionDraft = await backendApi(`/drafts/version/${versionId}`);
+    expect(loadedVersionDraft.data.existingScreenshots).toHaveLength(1);
+    expect(loadedVersionDraft.data.screenshotsOmitted).toBe(true);
+
+    await backendApi("/drafts", {
+      method: "POST",
+      body: {
+        id: versionId,
+        type: "version",
+        data: { seriesId, number: "1.0", platform: "Windows", date: "", body: "草稿正文", screenshotsOmitted: true },
+      },
+    });
+
+    const publishedVersion = await backendApi(`/versions/${versionId}/publish`, { method: "POST" });
+    expect(publishedVersion.status).toBe("PUBLISHED");
+
+    expect(await backendApi(`/drafts/series/${seriesId}`, { method: "DELETE" })).toBeNull();
+    expect(await backendApi(`/drafts/version/${versionId}`, { method: "DELETE" })).toBeNull();
+    expect(deletedSeries).toBe(true);
+    expect(deletedVersion).toBe(true);
+  });
+
+  it("maps series contributors/revisions and real-mode favorites API endpoints", async () => {
+    const favoriteCalls = [];
+    server.use(
+      http.get("/api/series/s1", () =>
+        HttpResponse.json({
+          series: { ...series, favoritedByMe: true, favoriteCount: 3, createdBy: "u1" },
+        }),
+      ),
+      http.get("/api/series/s1/versions", () => listing([version])),
+      http.get("/api/series/s1/contributors", () =>
+        HttpResponse.json({
+          items: [
+            {
+              user: { id: "u1", displayName: "林行舟", avatarUrl: null },
+              editCount: 2,
+              lastEditedAt: "2026-12-07T08:00:00Z",
+            },
+          ],
+          totalContributors: 1,
+        }),
+      ),
+      http.get("/api/series/s1/revisions", () =>
+        listing([
+          {
+            id: "sr1",
+            revisionNo: 2,
+            editor: { id: "u1", displayName: "林行舟", avatarUrl: null },
+            createdAt: "2026-12-07T08:00:00Z",
+            note: "补充平台",
+            changes: [{ field: "platforms", oldValue: "Windows", newValue: "Windows、macOS" }],
+          },
+        ]),
+      ),
+      http.get("/api/me/favorites", ({ request }) => {
+        const target = new URL(request.url).searchParams.get("target");
+        if (target === "SERIES") {
+          return listing([
+            {
+              targetType: "SERIES",
+              favoritedAt: "2026-12-07T08:00:00Z",
+              series,
+            },
+          ]);
+        }
+        return listing([
+          {
+            targetType: "VERSION",
+            favoritedAt: "2026-12-07T09:00:00Z",
+            version,
+            series: { id: "s1", name: "测试浏览器", iconUrl: "/api/series/s1/icon" },
+          },
+        ]);
+      }),
+      http.put("/api/series/s1/favorite", () => {
+        favoriteCalls.push("PUT /series/s1/favorite");
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.delete("/api/versions/v1/favorite", () => {
+        favoriteCalls.push("DELETE /versions/v1/favorite");
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const detail = await backendApi("/series/s1");
+    expect(detail).toMatchObject({
+      expectedUpdatedAt: series.updatedAt,
+      favoritedByMe: true,
+      favoriteCount: 3,
+      totalContributors: 1,
+    });
+    expect(detail.contributors[0]).toMatchObject({ id: "u1", displayName: "林行舟" });
+
+    const revs = await backendApi("/series/s1/revisions");
+    expect(revs).toHaveLength(1);
+    expect(revs[0]).toMatchObject({ revisionNo: 2, author: "林行舟", note: "补充平台" });
+
+    const favs = await backendApi("/favorites");
+    expect(favs).toHaveLength(2);
+    expect(favs[0]).toMatchObject({ key: "version:v1", type: "version", name: "测试浏览器 1.0" });
+    expect(favs[1]).toMatchObject({ key: "series:s1", type: "series", name: "测试浏览器" });
+
+    expect(
+      await backendApi("/favorites", {
+        method: "POST",
+        body: { key: "series:s1", saved: true },
+      }),
+    ).toEqual({ saved: true });
+    expect(
+      await backendApi("/favorites", {
+        method: "POST",
+        body: { key: "version:v1", saved: false },
+      }),
+    ).toEqual({ saved: false });
+    expect(favoriteCalls).toEqual(["PUT /series/s1/favorite", "DELETE /versions/v1/favorite"]);
+  });
+
   it("surfaces field validation and never sends unsupported features to mock or backend", async () => {
     server.use(
       http.post("/api/auth/register", () =>
@@ -651,7 +1211,9 @@ describe("Spring Boot API contract", () => {
       message: "密码须为 4～64 字符",
     });
     const spy = vi.spyOn(globalThis, "fetch");
-    await expect(backendApi("/favorites")).rejects.toMatchObject({ status: 501 });
+    await expect(backendApi("/auth/password-reset", { method: "POST", body: {} })).rejects.toMatchObject({
+      status: 501,
+    });
     expect(spy).not.toHaveBeenCalled();
   });
 });

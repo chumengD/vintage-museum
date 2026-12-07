@@ -10,7 +10,7 @@ import { useI18n } from "../components/I18nContext";
 
 export default function SeriesListPage() {
   const { t, tCategory, localizeSeries } = useI18n();
-  const resource = useResource("/series");
+  const resource = useResource("/series?includeVersions=false");
   const [params, setParams] = useSearchParams();
   const q = params.get("q") || "";
   const [category, setCategory] = useState("全部系列");
@@ -40,7 +40,9 @@ export default function SeriesListPage() {
     })
     .map(({ view }) => view)
     .sort((a, b) =>
-      sort === "name" ? a.name.localeCompare(b.name) : b.updatedAt.localeCompare(a.updatedAt),
+      sort === "name"
+        ? a.name.localeCompare(b.name)
+        : (b.updatedAtRaw || b.updatedAt || "").localeCompare(a.updatedAtRaw || a.updatedAt || ""),
     );
 
   return (

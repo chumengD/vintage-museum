@@ -5,7 +5,6 @@ import I18nProvider from "./components/I18nProvider";
 import { useI18n } from "./components/I18nContext";
 import Layout from "./components/Layout";
 import RequireAuth from "./components/RequireAuth";
-import { demoMode } from "./lib/features";
 
 const HomePage = lazy(() => import("./pages/HomePage"));
 const SeriesListPage = lazy(() => import("./pages/SeriesListPage"));
@@ -37,20 +36,17 @@ function AppRoutes() {
           <Route index element={<HomePage />} />
           <Route path="series" element={<SeriesListPage />} />
           <Route path="series/new" element={protectedPage(<CreateSeriesPage />)} />
+          <Route path="series/:id/edit" element={protectedPage(<CreateSeriesPage />)} />
           <Route path="series/:id" element={<SeriesDetailPage />} />
           <Route path="versions/:id" element={<VersionDetailPage />} />
           <Route path="versions/:id/edit" element={protectedPage(<PublishVersionPage />)} />
           <Route path="publish" element={protectedPage(<PublishVersionPage />)} />
           <Route path="profile" element={protectedPage(<ProfilePage />)} />
+          <Route path="drafts" element={protectedPage(<DraftsPage />)} />
           <Route path="contributors/:id" element={<ContributorPage />} />
           <Route path="users/:id" element={<ContributorPage />} />
           <Route path="help" element={<HelpPage />} />
-          {demoMode && (
-            <>
-              <Route path="favorites" element={protectedPage(<FavoritesPage />)} />
-              <Route path="drafts" element={protectedPage(<DraftsPage />)} />
-            </>
-          )}
+          <Route path="favorites" element={protectedPage(<FavoritesPage />)} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
